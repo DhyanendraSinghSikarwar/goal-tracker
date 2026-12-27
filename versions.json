@@ -2,6 +2,19 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 14,
+   "name": "1.4.9",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.9.apk",
+   "size": 1017795,
+   "sha256": "912708740ff119c211c1ebc705a7c8a9e736fcce4644b3b43af7fc939678b732",
+   "minSdk": 26,
+   "notes": [
+    "Add a goal in the app, without a file, and change its name and topics later",
+    "See all sessions of a goal: what is done, and the day of each one still to do"
+   ]
+  },
+  {
    "code": 13,
    "name": "1.4.8",
    "date": "2026-12-28",
