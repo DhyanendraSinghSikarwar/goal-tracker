@@ -2,6 +2,19 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 10,
+   "name": "1.4.5",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.5.apk",
+   "size": 985015,
+   "sha256": "d007a398cd13ecf8890bf3da7218be296dbec8cb3b91a71bcacb29a3a0b36645",
+   "minSdk": 26,
+   "notes": [
+    "Timer: start a session, see the time left, and say at the end if you finished the topic",
+    "Notes: write where you stopped and see it the next time"
+   ]
+  },
+  {
    "code": 9,
    "name": "1.4.4",
    "date": "2026-12-28",
