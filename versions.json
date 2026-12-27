@@ -2,6 +2,18 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 12,
+   "name": "1.4.7",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.7.apk",
+   "size": 996043,
+   "sha256": "85093cc5a0ba3279e85786df6de4ffcc453c89654725b8b053be6b03222b6106",
+   "minSdk": 26,
+   "notes": [
+    "A home screen widget with your next session, in the colours you chose"
+   ]
+  },
+  {
    "code": 11,
    "name": "1.4.6",
    "date": "2026-12-28",
