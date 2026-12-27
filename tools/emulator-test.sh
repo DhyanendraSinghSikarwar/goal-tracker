@@ -79,19 +79,17 @@ tap "Drawing 1 at*"; wait_for "1 day later"; shot 6-not-finished; tap "Not finis
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 6-next-day
 for t in Week Goals Plans; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
+LINK=github.com/octocat/Spoon-Knife
+# Some of GitHub's test machines point api.github.com at themselves, and the emulator takes that over. No app on
+# it can list a repo then. The link to the file itself uses another address, so the test reads that one there.
+if adb shell ping -c 1 -W 5 api.github.com 2>/dev/null | head -1 | grep -qF "(127."; then
+  echo "::warning::This machine points api.github.com at itself. Reading one file by its link, not the repo's list."
+  LINK=$LINK/blob/main/README.md
+fi
 tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
-tap "github.com/name/repo"; adb shell input text "github.com/octocat/Spoon-Knife"; sleep 1
-# The emulator's own network sometimes drops for a while. The app then says so, and a person would tap again.
-for i in 1 2 3 4 5; do
-  tap "Find plans"; sleep 8
-  if screen | grep -qF "reach GitHub"; then
-    echo "The app couldn't reach GitHub, try $i. Can the emulator itself?"
-    adb shell ping -c 1 -W 5 api.github.com 2>&1 | head -2 || true
-    adb shell dumpsys connectivity 2>/dev/null | grep -m 2 -oE 'NetworkAgentInfo.{0,60}|VALIDATED' || true
-    if [ "$i" = 3 ]; then adb shell svc wifi disable || true; sleep 3; adb shell svc wifi enable || true; fi
-    sleep 12
-  else break; fi
-done
+tap "github.com/name/repo"; adb shell input text "$LINK"; sleep 1
+# The emulator's network can drop for a moment. The app says so, and a person would tap again.
+for _ in 1 2 3; do tap "Find plans"; sleep 8; if screen | grep -qF "reach GitHub"; then echo "The app couldn't reach GitHub."; sleep 10; else break; fi; done
 wait_for "1 MD file in this place"; shot 8-github
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
