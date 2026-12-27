@@ -2,6 +2,20 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 8,
+   "name": "1.4.3",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.3.apk",
+   "size": 975759,
+   "sha256": "815214a48ce639ec04813102cad3aba40dbe79748fad028e3b9b4a81da1843d2",
+   "minSdk": 26,
+   "notes": [
+    "Tap any session, on any day: \"I can't do this one\" sends it to the next session, and the later ones move by one",
+    "\"I need one more session\" repeats a class in the next session, and the later ones move by one",
+    "Do two classes in one session, or swap two sessions"
+   ]
+  },
+  {
    "code": 7,
    "name": "1.4.2",
    "date": "2026-12-28",
