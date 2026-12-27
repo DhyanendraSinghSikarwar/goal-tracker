@@ -5,9 +5,13 @@ set -euo pipefail
 APK=$1; OUT=$2; PKG=app.goaltracker.planner.debug
 mkdir -p "$OUT"
 
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+# A picture for people, and the words on the screen for the log.
+shot() {
+  adb exec-out screencap -p > "$OUT/$1.png"
+  echo "== $1"; screen | grep -oE ' (text|content-desc)="[^"]+"' | cut -d'"' -f2 | paste -sd'|' || true
+}
 screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml; }
-wait_for() { for _ in $(seq 1 30); do if screen | grep -qF "$1"; then return 0; fi; sleep 1; done; echo "Never saw: $1"; screen > "$OUT/last-screen.xml" || true; shot failed; adb logcat -d > "$OUT/log.txt"; exit 1; }
+wait_for() { for _ in $(seq 1 30); do if screen | grep -qF "$1"; then return 0; fi; sleep 1; done; echo "Never saw: $1"; screen > "$OUT/last-screen.xml" || true; shot failed; adb logcat -d > "$OUT/log.txt"; grep -E -A 15 "FATAL EXCEPTION|ANR in" "$OUT/log.txt" | head -60; exit 1; }
 tap() { # taps the middle of the last thing with this text or description
   wait_for "$1"
   local at; at=$(screen | python3 -c '

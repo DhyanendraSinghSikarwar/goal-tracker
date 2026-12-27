@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -72,8 +73,11 @@ class Ui(val context: Context) {
         if (center) gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    fun title(value: String) = text(value, 26f, Weight.HEAVY).apply { letterSpacing = -0.015f; isAccessibilityHeading = true }
-    fun heading(value: String) = text(value, 17f, Weight.BOLD).apply { isAccessibilityHeading = true }
+    /** Lets a screen reader jump from heading to heading. Android 8 doesn't have it. */
+    private fun TextView.markHeading() { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true }
+
+    fun title(value: String) = text(value, 26f, Weight.HEAVY).apply { letterSpacing = -0.015f; markHeading() }
+    fun heading(value: String) = text(value, 17f, Weight.BOLD).apply { markHeading() }
     fun note(value: CharSequence) = text(value, 14f, color = Colors.MUTED)
     fun strike(value: String): CharSequence = SpannableStringBuilder(value).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
 

@@ -55,7 +55,10 @@ android {
     sourceSets["test"].resources.srcDir("src/test/resources")
 
     testOptions.unitTests.isIncludeAndroidResources = true
-    lint { abortOnError = true; warningsAsErrors = false }
+    lint {
+        abortOnError = true
+        textReport = true // so that a run's log shows every finding, not only the first
+    }
     packaging { resources.excludes += "META-INF/*.kotlin_module" }
 }
 
