@@ -92,6 +92,8 @@ if [[ "$NEXT" == live:* ]]; then
   adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
   # It looked when it was opened. Stopping it by force would take its notifications away, so it is only left.
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7 || true
+  sleep 8; curl -s --compressed "$LIST" | grep '"name"'; timeout 60 "$(type -P adb)" root; sleep 3; adb shell "cat /data/data/$PKG/shared_prefs/updates.xml" | cut -c1-1500; echo; adb shell dumpsys notification --noredact | grep -E "NotificationRecord|android.title|importance=|AppSettings: $PKG" | head -20
+  adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"; sleep 3; shot look; adb logcat -d | grep -iE "goaltracker|JobSched" | tail -40 | cut -c1-250
   update_itself "${NEXT#live:}"
   exit 0
 fi
