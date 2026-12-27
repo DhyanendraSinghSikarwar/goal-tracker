@@ -1,0 +1,2 @@
+# Where the app looks for its own updates: a public GitHub repo, as owner/repo. Nothing here means no updates.
+DhyanendraSinghSikarwar/goal-tracker-releases

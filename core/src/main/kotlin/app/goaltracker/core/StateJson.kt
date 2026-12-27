@@ -73,6 +73,7 @@ object StateJson {
         "atByDay" to JSONObject().apply { s.atByDay.forEach { (d, t) -> put(d.name, t) } }, "part" to s.part.name, "start" to s.start?.toString(), "deadline" to s.deadline?.toString(),
         "milestone" to s.milestone, "backup" to s.backup?.let { obj("text" to it.text, "length" to it.length, "at" to it.at) },
         "titles" to JSONArray(s.titles), "done" to JSONArray(s.doneAlready.sorted()),
+        "sources" to if (s.sources.isEmpty()) null else JSONObject().apply { s.sources.forEach { (n, l) -> put("$n", arr(l) { obj("name" to it.name, "url" to it.url) }) } },
     )
 
     private fun readSpec(o: JSONObject) = GoalSpec(
@@ -80,6 +81,7 @@ object StateJson {
         o.optJSONObject("atByDay")?.let { t -> t.keys().asSequence().associate { DayOfWeek.valueOf(it) to t.getInt(it) } }.orEmpty(), DayPart.valueOf(o.optString("part", "ANY")),
         o.date("start"), o.date("deadline"), o.str("milestone"), o.optJSONObject("backup")?.let { Backup(it.getString("text"), it.getInt("length"), it.int("at")) },
         o.strings("titles"), o.optJSONArray("done")?.let { a -> (0 until a.length()).map(a::getInt).toSet() }.orEmpty(),
+        o.optJSONObject("sources")?.let { x -> x.keys().asSequence().associate { n -> n.toInt() to x.list(n) { Source(it.getString("name"), it.str("url")) } } }.orEmpty(),
     )
 
     private fun day(d: ParsedDay) = obj("sleepFrom" to d.sleep?.from, "sleepTo" to d.sleep?.to, "free" to d.freeMinutes, "alert" to d.alertMinutes,

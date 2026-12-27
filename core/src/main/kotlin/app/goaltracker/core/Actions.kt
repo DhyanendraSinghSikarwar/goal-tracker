@@ -170,6 +170,7 @@ object Actions {
         if (o.days != n.days) add("Days: ${Words.days(o.days)} are now ${Words.days(n.days)}")
         if (o.spec.at != n.spec.at || o.spec.atByDay != n.spec.atByDay || o.spec.part != n.spec.part) add("The time changed to ${Words.timeOf(n.spec)}")
         if (o.spec.titles != n.spec.titles && o.total == n.total) add("Session names changed")
+        if (o.spec.sources != n.spec.sources) add(if (o.spec.sources.isEmpty()) "Now says where to practise from" else "Where to practise from changed")
         if (o.spec.milestone != n.spec.milestone) add(n.spec.milestone?.let { "Now needed for: $it" } ?: "No longer needed for: ${o.spec.milestone}")
         if (o.spec.start != n.spec.start) add(n.spec.start?.let { "Starts ${Words.date(it)}" } ?: "Start date taken out")
     }

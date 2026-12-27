@@ -101,6 +101,8 @@ class AppTest {
         Store.forget()
         context.filesDir.listFiles()?.forEach { it.delete() }
         Alarms.createChannels(context)
+        Updater.forget()
+        Updater.run = { } // no test reaches the internet
     }
 
     @After fun stop() { if (::control.isInitialized) control.pause().stop().destroy(); Store.forget() }
@@ -194,6 +196,107 @@ class AppTest {
         tap("Monday"); tap("Thursday")
         tap("Looks right"); tap("Build my day")
         assertEquals(3, app.state.g("Chess").total); assertEquals(2, app.state.g("Chess").days.size); assertNotNull(app.state.g("Chess").target)
+    }
+
+    // ---- where to practise ----
+
+    @Test fun `a session opens the page to practise from`() {
+        val links = """
+            ## Goal: Coding
+            - Length: 45 min
+            - Days: daily
+            - Time: 11:50 PM
+            - Practise from: [The question list](https://example.org/list#easy)
+            ### Sessions
+            1. Two Sum
+               Practise from: [Two Sum](https://example.org/1); [Valid Anagram](https://example.org/2); [Group Anagrams](https://example.org/3); [Top K](https://example.org/4); page 12 of my notebook
+            2. Free practice
+            ## Goal: Reading
+            - Sessions: 5
+            - Length: 10 min
+            - Days: daily
+            - Time: 11:35 PM
+            - Practise from: [The book, part 1: how to read a long text on a small phone](https://example.org/book)
+        """.trimIndent()
+        Store.set(context, stateWith(links)); launch()
+        expect("Two Sum, and 5 more"); shot("30-links-today")
+        fun opened() = shadowOf(app).nextStartedActivity?.data?.toString()
+        // One place opens from the day itself, and several are in the session.
+        tap("Open The book, part 1: how to read a long text on a small phone"); assertEquals("https://example.org/book", opened())
+        tap("Two Sum, and 5 more"); expect("Where to practise"); shot("31-links-session")
+        tap("Open Group Anagrams"); assertEquals("https://example.org/3", opened())
+        assertFalse(sees("page 12")); tap("Show 2 more"); expect("page 12 of my notebook"); expect("The question list"); shot("32-links-all")
+        app.closeSheet(); idle()
+        app.show(GoalScreen(app, app.state.g("Coding").id)); idle(); expect("Next: Two Sum"); shot("33-links-goal")
+        // The alert says it too, and leads to the session.
+        val slot = Planner(app.state, today).sessionsOn(today).first { it.goal.spec.name == "Coding" }.slot
+        control.newIntent(Intent(context, MainActivity::class.java).putExtra("where", "session:$slot")); idle()
+        expect("Where to practise")
+    }
+
+    // ---- updates of the app itself ----
+
+    private val file = ByteArray(5000) { (it % 251).toByte() }
+    private fun versions(code: Int = 2, hash: String = java.security.MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }) = """{"app":"goal-tracker","versions":[
+        {"code":$code,"name":"1.$code.0","date":"2026-12-27","file":"goal-tracker-1.$code.0.apk","size":${file.size},"sha256":"$hash","minSdk":26,"notes":["Every session says where to practise from","The app can update itself"]},
+        {"code":1,"name":"1.1.0","date":"2026-12-20","file":"goal-tracker-1.1.0.apk","size":10,"sha256":"${"ab".repeat(32)}","notes":["The first one"]}]}"""
+
+    private fun version(code: Long) { shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).longVersionCode = code }
+
+    private fun serve(list: () -> String) {
+        Updater.run = { it() }
+        Updater.open = { _, url -> if (url.endsWith("versions.json")) Updater.Answer(-1, list().byteInputStream()) else { assertTrue(url, url.endsWith("/goal-tracker-1.2.0.apk")); Updater.Answer(file.size.toLong(), file.inputStream()) } }
+    }
+
+    @Test fun `the app offers, downloads and hands over an update`() {
+        version(1); serve { versions() }
+        var handed: File? = null
+        Updater.problem = { _, _, _ -> null }; Updater.handOver = { _, f -> handed = f }
+        Store.set(context, stateWith()); launch()
+        // The look once a day has found it.
+        expect("Version 1.2.0 is ready"); shot("40-update-today")
+        tap("Update"); expect("App updates"); expect("Every session says"); expect("On this phone"); shot("41-update")
+        // Android has to allow it first, once.
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
+        tap("Download and install"); expect("One setting first"); shot("42-update-setting")
+        tap("Open the setting"); assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(app).nextStartedActivity.action)
+        assertEquals(null, handed)
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true); app.refresh(); idle()
+        tap("Install"); expect("Android asks you now"); shot("43-update-asking")
+        assertTrue(handed!!.readBytes().contentEquals(file))
+        // They say no, and can still skip it.
+        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)); idle()
+        expect("The update wasn’t installed"); shot("44-update-no")
+        tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
+        // Under Plans it is still there.
+        tap("Plans"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")
+    }
+
+    @Test fun `a file that isn't right is never installed`() {
+        version(1); serve { versions(hash = "cd".repeat(32)) }
+        Updater.handOver = { _, _ -> throw AssertionError("must not install") }
+        Store.set(context, stateWith()); launch(); tap("Update"); tap("Download and install")
+        expect("didn’t arrive whole")
+        // The right file, but not an app: Android's own reader refuses it.
+        serve { versions() }; Updater.check(app); idle(); tap("Download and install"); expect("isn’t an app")
+        assertTrue(File(context.cacheDir, "updates").listFiles()!!.isEmpty())
+    }
+
+    @Test fun `without the internet it says so, and only when asked`() {
+        version(1); Updater.run = { it() }; Updater.open = { _, _ -> throw Updater.Failure("Couldn’t reach GitHub. Check your internet connection.") }
+        Store.set(context, stateWith()); launch(); assertFalse(sees("Couldn’t reach"))
+        tap("Plans"); tap("Check for updates"); expect("Couldn’t reach GitHub"); shot("46-update-offline")
+        serve { versions(code = 2).replace("\"code\":2", "\"code\":9") }; version(9)
+        tap("Check for updates"); expect("You have the newest version"); shot("47-update-latest")
+    }
+
+    @Test fun `after an update it says once what is new, and everything is still there`() {
+        version(1); serve { versions() }
+        val s = used(); Store.set(context, s); launch(); control.pause().stop().destroy()
+        version(2); Store.forget(); launch()
+        expect("New in version 1.2.0"); shot("48-whats-new"); tap("Good"); assertEquals(s, app.state)
+        assertFalse(sees("is ready"))
+        control.pause().stop().destroy(); launch(); assertFalse(sees("New in version"))
     }
 
     @Test fun `a file without goals explains what to do`() {

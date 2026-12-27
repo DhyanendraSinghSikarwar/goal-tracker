@@ -2,8 +2,9 @@
 # Installs the debug build on a running emulator and uses it like a person: share a plan, build the
 # day, wait for a real alert, mark sessions and install an update. Pictures and logs go to the folder
 # given as the second argument. With an older install file as the fourth, the test starts from that one.
+# With a folder made by publish-update.py as the fifth, the app then updates itself from there.
 set -euo pipefail
-APK=$1; OUT=$2; PKG=${3:-app.goaltracker.planner.debug}; FIRST=${4:-$APK}
+APK=$1; OUT=$2; PKG=${3:-app.goaltracker.planner.debug}; FIRST=${4:-$APK}; NEXT=${5:-}
 mkdir -p "$OUT"
 adb() { timeout 60 "$(type -P adb)" "$@" </dev/null; } # nothing here may wait forever
 
@@ -96,6 +97,25 @@ for n in 10 20 40 60 0; do
   echo "The app said: $said"; sleep "$n"
 done
 wait_for "1 MD file in this place"; shot 8-github
+if [ -n "$NEXT" ]; then
+  # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
+  python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
+  trap 'kill $SERVER' EXIT
+  open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"; }
+  any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -qiE "text=\"$w\""; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
+  adb shell am force-stop "$PKG"; open_app; tap "Plans"; tap "Check for updates"; wait_for "is ready"; shot 9-update
+  tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
+  any "Allow from this source" "Allow app installs"; sleep 2
+  # Newer Android closes the app when this setting changes. The offer is still there after that.
+  adb shell input keyevent KEYCODE_BACK; sleep 2; open_app; sleep 2
+  if ! screen | grep -qE 'text="(Install|Download and install)"'; then tap "Update"; fi
+  any "Install" "Download and install"; sleep 5; shot 9-android-asks
+  any "Update" "Install"
+  for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep -q "versionName=.*-next" && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
+  open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
+  tap "Today"; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
+  echo "The app updated itself and kept the marks."
+fi
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
 echo "All good."

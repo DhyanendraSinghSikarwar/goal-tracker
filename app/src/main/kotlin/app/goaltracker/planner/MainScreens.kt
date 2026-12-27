@@ -58,6 +58,9 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             out += row(column(text(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Alerts are off" else "Alerts may come late", 16f, Weight.BOLD), note(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Allow notifications to hear about each session." else "Allow alarms, so they come at the right minute."), gap = 2).grow(), pill("Turn on", Colors.INK, Color.WHITE) { app.fixAlerts() })
                 .box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
         }
+        Updater.pending(app)?.let { r ->
+            out += row(column(text("Version ${r.name} is ready", 16f, Weight.BOLD), note("Your plans and marks stay."), gap = 2).grow(), pill("Update", Colors.INK, Color.WHITE) { app.show(UpdateScreen(app)) }).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
+        }
         val open = planner.unmarked()
         if (open.isNotEmpty()) out += row(column(text("${Words.count(open.size, "session")} without a mark", 16f, Weight.BOLD), note("Your finish dates count them as not done."), gap = 2).grow(), pill("Mark", Colors.INK, Color.WHITE) { Sheets.unmarked(app) })
             .box(Colors.YELLOW, 16).pad(14, 10)
@@ -120,7 +123,13 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val name = Alerts.label(s)
             val sub = listOfNotNull(s.title, if (s.continued) "goes on from last time" else null, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
             val ink = if (missed) Colors.RED else tone.text
-            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink)).grow(), tag).apply {
+            // One place to practise opens right here. More than one are in the session.
+            val places = if (s.status == null) s.goal.spec.sourcesOf(s.number) else emptyList()
+            val where = Alerts.where(s)?.takeIf { places.isNotEmpty() }?.let { w ->
+                val url = places.singleOrNull()?.url
+                row(icon(if (places.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
+            }
+            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), where).grow(), tag).apply {
                 box(if (missed) Color.WHITE else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
                 tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
             })
@@ -254,6 +263,7 @@ class GoalsScreen(app: MainActivity) : Screen(app) {
 /** One goal: its finish date, why it moved, the ways to catch up, and everything that can be changed. */
 class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
     private var choice = 0
+    private var allSources = false
 
     override fun build(): View = ui.run {
         val g = state.goal(id) ?: return@run frame("Goal", null, note("This goal was removed."), back = app::back)
@@ -269,6 +279,12 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
             if (!g.isHabit) add(setting("Sessions", "${g.total}${if (g.added != 0) " (${if (g.added > 0) "+" else ""}${g.added} in the app)" else ""}") { Sheets.extraClasses(app, g) }, 8)
             if (!g.isHabit) add(setting("Needed for", g.spec.milestone ?: "nothing yet") { Sheets.milestone(app, g) }, 8)
             add(setting("Backup plan", g.spec.backup?.text ?: "none yet") { Sheets.backup(app, g) }, 8)
+            // What comes next, and where to practise it.
+            (0L..60L).firstNotNullOfOrNull { n -> planner.sessionsOn(today.plusDays(n)).firstOrNull { it.goal.id == g.id && it.status == null } }?.let { s ->
+                Sheets.run { sources(app, g.spec.sourcesOf(s.number), allSources) { allSources = true; app.refresh() } }?.let {
+                    add(heading("Next: ${s.title ?: Alerts.label(s)}"), 18); add(it, 8)
+                }
+            }
             add(second("I did one more today") { app.change("One more ${g.spec.name} done") { Actions.didOneMore(it, g.id, today, app.nowMinutes()) } }, 18)
             add(second(if (g.paused) "Start again" else "Pause this goal") { app.change(if (g.paused) "Started again" else "Paused") { Actions.pause(it, g.id, !g.paused) } }, 8)
         }
@@ -367,7 +383,8 @@ class PlansScreen(app: MainActivity) : Screen(app) {
             add(setting("Hours and alerts", "Sleep, office, days off") { app.show(HoursScreen(app, false)) }, 8)
             add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
             add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
-            add(note("Version ${app.version()}. Your progress stays on this phone. The app goes online only to read plans from GitHub."), 16)
+            if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
+            add(note("Version ${app.version()}. Your progress stays on this phone. The app goes online only to read plans and its own updates from GitHub."), 16)
         }
         frame("Plans", null, body)
     }

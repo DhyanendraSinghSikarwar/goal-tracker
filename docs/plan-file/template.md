@@ -13,6 +13,7 @@
 ### Sessions
 1. Say hello
 2. Order food
+   Practise from: [Food words](https://en.wikibooks.org/wiki/Spanish); page 12 of the course book
 3. Ask the way
 
 ## Goal: Online course

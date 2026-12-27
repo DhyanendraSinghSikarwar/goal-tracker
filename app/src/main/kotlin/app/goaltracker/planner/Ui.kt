@@ -227,7 +227,8 @@ class Ui(val context: Context) {
 enum class Icon(val path: String) {
     UPLOAD("M12 16V4M7 9l5-5 5 5M4 20h16"), PASTE("M9 4h6v4H9zM15 6h4v14H5V6h4M9 13h6M9 17h4"), CLOUD("M4 6h16M4 12h10M4 18h7M19 13v7M16 17l3 3 3-3"), PAGE("M6 3h8l4 4v14H6zM14 3v4h4"),
     TODAY("M4 6h16v14H4zM4 10h16M9 3v4M15 3v4"), WEEK("M5 5v14M12 5v14M19 5v14"), GOALS("M4 19l6-7 4 4 6-10"), PLANS("M6 3h8l4 4v14H6zM9 12h6M9 16h6"),
-    YES("M4 13l5 5L20 6"), NO("M6 6l12 12M18 6L6 18"), MOVE("M4 12h15M13 6l6 6-6 6"), BACK("M15 5l-7 7 7 7"), NEXT("M9 5l7 7-7 7"), PLUS("M12 5v14M5 12h14"), SHORT("M12 4a8 8 0 1 0 8 8M12 8v4l3 2"), PART("M4 6l8 6-8 6M17 5v14")
+    YES("M4 13l5 5L20 6"), NO("M6 6l12 12M18 6L6 18"), MOVE("M4 12h15M13 6l6 6-6 6"), BACK("M15 5l-7 7 7 7"), NEXT("M9 5l7 7-7 7"), PLUS("M12 5v14M5 12h14"), SHORT("M12 4a8 8 0 1 0 8 8M12 8v4l3 2"), PART("M4 6l8 6-8 6M17 5v14"),
+    LINK("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6")
 }
 
 /** Draws the small line icons from their path text. Knows only the commands used above. */

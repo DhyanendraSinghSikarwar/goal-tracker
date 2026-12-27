@@ -33,6 +33,7 @@ class PlanParser(private val today: LocalDate) {
         val titles = mutableListOf<String>()
         val ticked = mutableListOf<Int>()
         val seen = mutableSetOf<Key>()
+        val sources = mutableMapOf<Int, List<Source>>()
         var total: Int? = null
         var length: Int? = null
         var days: Set<DayOfWeek>? = null
@@ -92,6 +93,13 @@ class PlanParser(private val today: LocalDate) {
                         mode = Mode.GOAL
                     }
                 }
+                return@forEachIndexed
+            }
+
+            // Under a session it belongs to that session, above the list to every one.
+            SOURCES.matchEntire(line)?.takeIf { section != null && mode != Mode.DAY }?.let { m ->
+                val s = section!!
+                s.sources.merge(s.titles.size, sources(m.groupValues[1], no)) { a, b -> a + b }
                 return@forEachIndexed
             }
 
@@ -157,7 +165,20 @@ class PlanParser(private val today: LocalDate) {
             backup = s.backup,
             titles = if (habit) emptyList() else s.titles.toList(),
             doneAlready = done,
+            sources = s.sources.filterValues { it.isNotEmpty() },
         )
+    }
+
+    /** "[Two Sum](https://…); my notebook". Only web addresses become links. */
+    private fun sources(value: String, line: Int): List<Source> = value.split(Regex(";\\s+")).mapNotNull { part ->
+        val link = LINK.find(part)
+        val bare = if (link == null) BARE.find(part) else null
+        val address = (link?.groupValues?.get(2) ?: bare?.value)?.trim()?.replace(" ", "%20")
+        val name = clean(if (link != null) part.replaceRange(link.range, link.groupValues[1]) else part)
+        if (address != null && !WEB.matches(address)) {
+            problems += Problem(line, "“$address” isn’t a web address. Write the whole link, with https:// in front.")
+            Source(name)
+        } else if (name.isEmpty()) null else Source(name, address)
     }
 
     private fun set(s: Section, key: Key, value: String, line: Int) {
@@ -220,6 +241,10 @@ class PlanParser(private val today: LocalDate) {
         private val LIST_ITEM = Regex("(?:\\d+[.)]|[-*+])\\s+(?:\\[([ xX])]\\s*)?(.+)")
         private val NUMBERED = Regex("\\d+[.)]\\s+(?:\\[([ xX])]\\s*)?(.+)")
         private val PREFIX = Regex("^(goal|habit|course)\\s*:\\s*", RegexOption.IGNORE_CASE)
+        private val SOURCES = Regex("(?:[-*+]\\s+)?(?:practi[sc]e|learn|study) from\\s*:\\s*(.+)", RegexOption.IGNORE_CASE)
+        private val LINK = Regex("\\[((?:[^\\[\\]]|\\[[^\\]]*])+)]\\(<?((?:[^()]|\\([^()]*\\))+?)>?\\)")
+        private val BARE = Regex("https?://\\S+")
+        private val WEB = Regex("https?://[^\\s/]+\\.[^\\s/]+(/\\S*)?", RegexOption.IGNORE_CASE)
         private val LIST_NAMES = setOf("sessions", "classes", "lessons", "topics", "steps", "list", "session list", "syllabus", "chapters")
         private val DAY_NAMES = setOf("my day", "my hours", "fixed hours", "my fixed hours", "daily hours", "my week")
         val ALL_DAYS: Set<DayOfWeek> = DayOfWeek.entries.toSet()

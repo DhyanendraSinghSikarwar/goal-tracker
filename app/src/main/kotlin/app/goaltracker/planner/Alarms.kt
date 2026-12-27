@@ -65,10 +65,11 @@ object Alarms {
         val short = intent.getIntExtra("short", 0)
         val n = builder(context, if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
             .setContentTitle(intent.getStringExtra("title")).setContentText(intent.getStringExtra("text"))
-            .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else "today"))
+            .setStyle(Notification.BigTextStyle().bigText(intent.getStringExtra("text")))
+            .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if (kind == Alert.Kind.START && slot != null) "session:$slot" else "today"))
         if (slot != null) when (kind) {
             Alert.Kind.START -> {
-                n.addAction(action("Start", open(context, "today")))
+                n.addAction(action("Start", open(context, "session:$slot")))
                 if (short > 0) n.addAction(action("$short min only", answer(context, slot, Status.SHORT)))
                 n.addAction(action("Can’t", answer(context, slot, Status.MISSED)))
             }

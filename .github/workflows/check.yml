@@ -22,6 +22,12 @@ jobs:
         env:
           SCREENS: ${{ github.workspace }}/screens
         run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+      - name: Make the version after this one, for the test that updates the app from inside
+        run: |
+          mkdir -p apk/next
+          cp app/build/outputs/apk/debug/app-debug.apk apk/
+          ./gradlew :app:assembleDebug -PnextVersion
+          python3 tools/publish-update.py apk/next app/build/outputs/apk/debug/app-debug.apk --next
       - name: Try the release steps with a key made for this run only
         run: |
           bash tools/make-signing-key.sh "$RUNNER_TEMP/trial" > /dev/null
@@ -42,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: apk
 
   emulator:
     needs: tests
@@ -69,7 +75,7 @@ jobs:
           target: default
           profile: pixel_5
           disable-animations: true
-          script: bash tools/emulator-test.sh apk/app-debug.apk emulator-${{ matrix.api }}
+          script: bash tools/emulator-test.sh apk/app-debug.apk emulator-${{ matrix.api }} app.goaltracker.planner.debug apk/app-debug.apk apk/next
       - uses: actions/upload-artifact@v4
         if: always()
         with:

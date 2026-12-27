@@ -85,7 +85,7 @@ class MainActivity : Activity() {
         newVersionOf = saved?.getInt(VERSION_OF, 0)?.takeIf { it > 0 }
         if (kept == null) saved?.getString(TYPED)?.let { show(PasteScreen(this, it)) }
         Store.damaged?.let { toast("Your saved progress couldn’t be read. A copy of it was kept.") }
-        if (saved == null) handle(intent)
+        if (saved == null) { Updater.news(this)?.let { Sheets.whatsNew(this, it) }; handle(intent) }
     }
 
     @Deprecated("Deprecated in Java") override fun onRetainNonConfigurationInstance(): Any = stack.toList()
@@ -104,7 +104,11 @@ class MainActivity : Activity() {
         // The day may have changed, or a notification button may have been used.
         if (stack.isNotEmpty() && sheet == null) refresh()
         if (state.setUp) worker.execute { Alarms.reschedule(applicationContext, Store.get(applicationContext)) }
+        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is PlansScreen)) refresh() }
+        if (state.setUp) Updater.checkDaily(this)
     }
+
+    override fun onPause() { Updater.watcher = null; super.onPause() }
 
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
 
@@ -121,6 +125,7 @@ class MainActivity : Activity() {
         reset(TodayScreen(this))
         when {
             where == "review" -> show(ReviewScreen(this))
+            where.startsWith("session:") -> { val slot = where.removePrefix("session:"); (-1L..1L).firstNotNullOfOrNull { n -> planner.sessionsOn(LocalDate.now().plusDays(n)).firstOrNull { it.slot == slot } }?.let { Sheets.session(this, it) } }
             where.startsWith("goal:") -> where.removePrefix("goal:").toIntOrNull()?.takeIf { state.goal(it) != null }?.let { show(GoalScreen(this, it)) }
         }
     }
@@ -227,6 +232,16 @@ class MainActivity : Activity() {
     fun <T> background(work: () -> T, done: (Result<T>) -> Unit) {
         worker.execute { val r = runCatching(work); ui2.post { if (!isDestroyed || isChangingConfigurations) done(r) } }
     }
+
+    /** Opens a page in the browser, or in the app that belongs to it. */
+    fun openWeb(url: String) {
+        val u = Uri.parse(url)
+        if (u.scheme != "https" && u.scheme != "http") return
+        try { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: ActivityNotFoundException) { toast("This phone has no app that opens web pages.") }
+    }
+
+    /** Android's own page for "Install unknown apps", for this app alone. */
+    fun allowInstalls() = try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } catch (_: ActivityNotFoundException) { toast("Open your phone’s settings and allow Goal Tracker to install apps.") }
 
     fun hideKeyboard() { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0) }
 

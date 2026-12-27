@@ -19,8 +19,10 @@ android {
         applicationId = "app.goaltracker.planner"
         minSdk = 26
         targetSdk = 34
-        versionCode = version.getProperty("code").toInt()
-        versionName = version.getProperty("name")
+        // -PnextVersion makes the version after this one, for the test that updates the app from inside.
+        val next = providers.gradleProperty("nextVersion").isPresent
+        versionCode = version.getProperty("code").toInt() + if (next) 1 else 0
+        versionName = version.getProperty("name") + if (next) "-next" else ""
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
 

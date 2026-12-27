@@ -10,6 +10,9 @@ enum class DayPart { MORNING, AFTERNOON, EVENING, ANY }
 /** What to do on a bad day. A backup keeps the habit going but never counts as the full session. */
 data class Backup(val text: String, val length: Int, val at: Int?)
 
+/** Where to practise or learn from: words, and a web address when there is one to open. */
+data class Source(val name: String, val url: String? = null)
+
 /** One goal as a plan file (or the person) describes it. */
 data class GoalSpec(
     val name: String,
@@ -30,7 +33,11 @@ data class GoalSpec(
     val backup: Backup? = null,
     val titles: List<String> = emptyList(),
     val doneAlready: Set<Int> = emptySet(),
+    /** Where to practise from, by session number. Under 0 is what holds for every session. */
+    val sources: Map<Int, List<Source>> = emptyMap(),
 ) {
+    fun sourcesOf(number: Int?): List<Source> = (number?.let { sources[it] }.orEmpty() + sources[0].orEmpty()).distinct()
+
     val key: String get() = PlanParser.keyFor(name)
 
     /** What still has to be asked before the goal can be scheduled. */

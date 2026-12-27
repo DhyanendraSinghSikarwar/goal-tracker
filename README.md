@@ -4,11 +4,14 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 
 - **Your plan:** a public GitHub link, an uploaded `.md` file, or pasted text. The app reads a GitHub plan again when you tap, and shows what changed before it uses it. A new version of a plan keeps your progress and brings its new hours.
 - **Your day:** sleep, office, travel, sessions, habits and free time, on one screen.
+- **Where to practise:** a plan can name a page, a file or a book for each session. A tap opens it, from the day, the session or the alert.
 - **After a session:** done, missed, the short version, or not finished. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **Changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 
 It has no account and no server. Progress stays on the phone. The app reads public GitHub repos without a login and never writes to them.
+
+The app looks for its own updates once a day, or when you tap **Check for updates** under Plans. It shows what is new, downloads the file, checks it, and lets Android ask you before it installs. You can skip a version or turn the daily look off.
 
 ## Install it
 
@@ -36,6 +39,14 @@ Android only installs an update that is signed with the same key as the version 
 
 ## Make a new version
 
-Raise `code` and `name` in `version.properties` and push to `main`. GitHub runs the tests, builds and signs the app, and puts it on the Releases page.
+Raise `code` and `name` in `version.properties` and push to `main`. GitHub runs the tests, builds and signs the app, and puts it on the Releases page. Write what changed in `CHANGELOG.md` first.
+
+This repo is private, so phones read updates from a small public repo that holds only the install files and a list of versions. `app/src/main/assets/updates.txt` names it, as `owner/repo`. After a release, put the published file there:
+
+```sh
+python3 tools/publish-update.py ../goal-tracker-releases goal-tracker.apk
+```
+
+Then commit and push that repo. To let a copy of the app have no updates, leave only remarks in `updates.txt`.
 
 `CLAUDE.md` explains how the code is laid out.

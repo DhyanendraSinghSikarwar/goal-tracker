@@ -7,7 +7,8 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
 - **The signing key.** Phones only accept an update signed with the same key. It lives in two repository secrets (`SIGNING_KEY`, `SIGNING_PASSWORD`) and with the owner. Never print it, commit it or make a new one.
 - **The app id** `app.goaltracker.planner`. With another id, phones treat it as another app and the progress is gone.
 - **Saved progress.** `state.json` on people's phones was written by older versions. `StateJson.kt` must keep reading them. Give new fields a default. For a bigger change, raise the version number in the file, convert the old form, and add a test with a file in the old form.
-- **Read-only GitHub.** The app sends only GET, only to `api.github.com` and `raw.githubusercontent.com`, with no login. `GitHubLink.mayRead` guards this.
+- **Read-only GitHub.** The app sends only GET, only to `api.github.com` and `raw.githubusercontent.com`, with no login. `GitHubLink.mayRead` guards plans and `Updates.mayRead` guards updates. No key or token goes into the app.
+- **Updates are checked before Android gets them:** size, SHA-256, app id, a higher version, and the same signing key (`Updater.problemWith`). Phones read `versions.json` in the form `Updates.kt` knows, so only add optional fields to it.
 - **Marks survive a new plan.** When a plan is read again, sessions already done stay done. `Actions.usePlan` does this, and tests cover it.
 
 ## Layout
@@ -21,12 +22,15 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
+  - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
+  - `Updates.kt`: the list of published versions, and which one to offer
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
   - `Store.kt`: the only place that saves. Every save sets the alarms again
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
+  - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo named in `assets/updates.txt`. The debug build reads from the computer that runs its emulator instead (`src/debug`)
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
 
@@ -47,12 +51,13 @@ cd tools/local-check && SCREENS=/tmp/screens ../../gradlew test
 
 The second compiles the app against a copy of Android from Maven Central, taps through the screens, and saves a picture of each one in the folder in `SCREENS`. Look at the pictures after changing a screen.
 
-On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, and reads a public repo (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
+On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, reads a public repo, and lets the app update itself to a next version (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
 
 ## Release
 
-1. Raise `code` by 1 and set `name` in `version.properties`.
+1. Raise `code` by 1 and set `name` in `version.properties`, and add a part to `CHANGELOG.md`. The app shows those lines, so write them for the person who uses it.
 2. Push to `main`. `.github/workflows/release.yml` runs the checks, builds and signs the install file, and publishes `v<name>` with `goal-tracker.apk`.
+3. When that is green, download the published file, run `python3 tools/publish-update.py <copy of the public repo> goal-tracker.apk`, and commit and push that repo. Phones offer the update from then on. This is done by hand because the workflow's own key can't write to another repo.
 
 It stops when the signing secrets are missing, and does nothing when that version is already released. `signing-certificate.sha256` holds the fingerprint that every release must match.
 

@@ -1,0 +1,2 @@
+# The test build reads from the computer that runs the emulator. See tools/emulator-test.sh.
+http://10.0.2.2:8088/

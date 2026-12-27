@@ -36,7 +36,7 @@ object Alerts {
                 out += Alert(
                     "start|${s.slot}", Alert.Kind.START, start.minusMinutes(set.alertMinutes.toLong()),
                     if (set.alertMinutes == 0) "$name starts now" else "$name starts in ${set.alertMinutes} minutes",
-                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", if (s.continued) "Goes on from last time" else null, s.title).joinToString(". "),
+                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", if (s.continued) "Goes on from last time" else null, s.title, where(s)?.let { "Where: $it" }).joinToString(". "),
                     s.slot, backup?.length,
                 )
                 if (set.askAfter) out += Alert(
@@ -53,6 +53,9 @@ object Alerts {
         val last = soon.lastOrNull()?.time ?: return soon
         return soon + Alert("reopen", Alert.Kind.REOPEN, last, "Open the app to keep your alerts", "Alerts are planned two weeks ahead.")
     }
+
+    /** "Two Sum and 2 more", or null when the plan doesn't say where to practise. */
+    fun where(s: Session): String? = s.goal.spec.sourcesOf(s.number).takeIf { it.isNotEmpty() }?.let { it.first().name + if (it.size > 1) ", and ${it.size - 1} more" else "" }
 
     fun label(s: Session): String = if (s.number == null) s.goal.spec.name else "${s.goal.spec.name} ${s.number}"
 }

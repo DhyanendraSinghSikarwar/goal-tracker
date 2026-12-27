@@ -22,10 +22,24 @@ A plan file is a plain text file that ends in `.md`. It lists goals, and if you 
 | Done already | `5` | No |
 | Needed for | `Ready for the exam` | No. Goals with the same words here share one date |
 | Backup | `15 min at 9 PM` | No. What to do on a bad day |
+| Practise from | `[Exercise book](https://example.org/book)` | No. Shown with every session of the goal |
 
 Write dates like `4 Jan 2027`. The app refuses `04/01/2027`, because it can mean two different days.
 
 A listed session that is already done can be ticked: `- [x] First class`.
+
+## Where to practise
+
+`Practise from` says what to open for a session. In the facts of a goal it counts for all its sessions. For one session, write it on the next line, a little to the right and without a dash:
+
+```
+### Sessions
+1. Order food
+   Practise from: [Menu words](https://example.org/menu); page 12 of the course book
+2. Ask the way
+```
+
+Put `; ` between two places. `[Name](https://…)` becomes a link that opens on a tap. Words without a link are shown as they are. Write a space in an address as `%20`. `Learn from` and `Study from` mean the same.
 
 ## Hours of the day
 

@@ -26,6 +26,41 @@ class ParserTest {
             FixedBlock("Travel", setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), 510, 540)), listOf(LocalDate.of(2027, 1, 1)), 120, 10), p.day)
     }
 
+    @Test fun `a session says where to practise from`() {
+        val p = parse("""
+            ## Goal: Coding
+            - Practice from: [All questions](https://example.org/my plan/list.md#easy)
+            - Length: 45 min
+            - Days: daily
+            ### Sessions
+            1. Two Sum: find the pair
+               Practise from: [Two Sum](https://example.org/two-sum/); [Notes (part 1)](https://example.org/a_(b)); page 12 of my notebook
+            2. Free practice
+            3. Dates
+               Learn from: https://example.org/dates
+        """)
+        assertEquals(emptyList(), p.problems)
+        val g = p.goals.single()
+        assertEquals(listOf("Two Sum: find the pair", "Free practice", "Dates"), g.titles)
+        val every = Source("All questions", "https://example.org/my%20plan/list.md#easy")
+        assertEquals(listOf(Source("Two Sum", "https://example.org/two-sum/"), Source("Notes (part 1)", "https://example.org/a_(b)"), Source("page 12 of my notebook"), every), g.sourcesOf(1))
+        assertEquals(listOf(every), g.sourcesOf(2))
+        assertEquals(listOf(Source("https://example.org/dates", "https://example.org/dates"), every), g.sourcesOf(3))
+        assertEquals(listOf(every), g.sourcesOf(null))
+    }
+
+    @Test fun `only web addresses become links`() {
+        val p = parse("""
+            ## Goal: Coding
+            - Sessions: 3
+            - Length: 45 min
+            - Days: daily
+            - Practise from: [Bad](javascript:alert(1)); [File](file:///sdcard/x)
+        """)
+        assertEquals(listOf(Source("Bad"), Source("File")), p.goals.single().sourcesOf(1))
+        assertEquals(2, p.problems.size)
+    }
+
     @Test fun `one goal with a top heading works too`() {
         val g = parse("""
             # Online course

@@ -15,8 +15,10 @@ import app.goaltracker.core.Field
 import app.goaltracker.core.FixedBlock
 import app.goaltracker.core.Goal
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Release
 import app.goaltracker.core.Session
 import app.goaltracker.core.Shift
+import app.goaltracker.core.Source
 import app.goaltracker.core.Status
 import app.goaltracker.core.Words
 import java.time.LocalDate
@@ -41,13 +43,36 @@ object Sheets {
     private fun wrap() = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
     private fun MainActivity.today() = planner.today
 
+    /** Shown once, after the app was updated. */
+    fun whatsNew(app: MainActivity, r: Release) = open(app) {
+        column(title("New in version ${r.name}"), *r.notes.map { text("• $it") }.toTypedArray(), main("Good") { app.closeSheet() }.top(10), gap = 8)
+    }
+
     fun confirm(app: MainActivity, title: String, text: String, yes: String, action: () -> Unit) = open(app) {
         column(title(title), text(text), main(yes) { app.closeSheet(); action() }.top(10), second("Cancel") { app.closeSheet() }, gap = 8)
     }
 
     // ---- one session ----
 
-    fun session(app: MainActivity, s: Session) {
+    /** Where to practise: a row for each source, which opens it. The first few, and the rest on a tap. */
+    fun Ui.sources(app: MainActivity, list: List<Source>, all: Boolean, showAll: () -> Unit): View? {
+        if (list.isEmpty()) return null
+        val c = column(text("Where to practise", 15f, Weight.BOLD))
+        val few = if (all || list.size <= FEW + 1) list else list.take(FEW)
+        for (x in few) c.add(source(app, x), 6)
+        if (few.size < list.size) c.add(pill("Show ${list.size - few.size} more", Colors.PALE) { showAll() }.apply { layoutParams = wrap() }, 6)
+        return c
+    }
+
+    private fun Ui.source(app: MainActivity, x: Source): View {
+        val url = x.url
+        val r = row(icon(if (url == null) Icon.PAGE else Icon.LINK, Colors.INK, 20), text(x.name, 15f, Weight.SEMI).grow(), gap = 12).box(Color.WHITE, 14, Colors.LINE).pad(14, 11)
+        return if (url == null) r else r.tap("Open ${x.name}") { app.openWeb(url) }
+    }
+
+    private const val FEW = 4
+
+    fun session(app: MainActivity, s: Session, all: Boolean = false) {
         val today = app.today()
         if (s.status != null) return marked(app, s)
         open(app) {
@@ -55,6 +80,7 @@ object Sheets {
             val time = s.at?.let { "${Words.time(it)} to ${Words.time(it + s.length)}" } ?: "no time free"
             val head = column(title(if (s.date > today) name else "Did you do $name?"), text(listOfNotNull(s.title, if (s.continued) "Goes on from last time" else null, "${Words.dateLong(s.date)}, $time").joinToString("\n"), 15.5f, color = Colors.MUTED), gap = 4)
             val c = column(head)
+            sources(app, s.goal.spec.sourcesOf(s.number), all) { session(app, s, true) }?.let { c.add(it, 14) }
             if (s.date <= today) {
                 val tone = Colors.of(s.goal, app.state.goals)
                 c.add(big(Icon.YES, "Done", null, tone.fill, tone.text) { done(app, s) }, 16)

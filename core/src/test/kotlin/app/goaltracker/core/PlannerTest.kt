@@ -418,6 +418,18 @@ class PlannerTest {
         assertEquals(emptyList(), Actions.unmark(s, x.slot).tests)
     }
 
+    @Test fun `where to practise comes with a new version, is saved, and is in the alert`() {
+        val done = play(fresh, d(1, 4), d(1, 5))
+        val new = FILE.replace("- Start: 4 Jan 2027\n- Needed for: Ready to apply", "- Start: 4 Jan 2027\n- Needed for: Ready to apply\n- Practise from: [Easy](https://example.org/easy); my notebook")
+        val s = done.use(new, d(1, 5), replaces = done.plans.single().id)
+        assertEquals(done.marks.size, s.marks.size)
+        assertEquals(listOf(Source("Easy", "https://example.org/easy"), Source("my notebook")), s.g("Practice").spec.sourcesOf(3))
+        assertEquals(s, StateJson.read(StateJson.write(s)))
+        val alerts = Alerts.upcoming(Planner(s, d(1, 5)), d(1, 5).atTime(20, 0), 3).filter { it.kind == Alert.Kind.START }
+        assertTrue(alerts.first { it.title.startsWith("Practice") }.text.endsWith("Where: Easy, and 1 more"))
+        assertFalse(alerts.first { it.title.startsWith("Spanish") }.text.contains("Where"))
+    }
+
     @Test fun `everything survives saving and loading`() {
         var s = missTwo()
         s = Actions.catchUp(s, s.g("Spanish").id, Planner(s, d(1, 15)).catchUp(s.g("Spanish")).first())
