@@ -105,7 +105,8 @@ class MainActivity : Activity() {
         if (stack.isNotEmpty() && sheet == null) refresh()
         if (state.setUp) worker.execute { Alarms.reschedule(applicationContext, Store.get(applicationContext)) }
         Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is PlansScreen)) refresh() }
-        if (state.setUp) Updater.checkDaily(this)
+        Updater.schedule(this)
+        if (state.setUp) Updater.look(this, opened = true)
     }
 
     override fun onPause() { Updater.watcher = null; super.onPause() }
@@ -125,6 +126,7 @@ class MainActivity : Activity() {
         reset(TodayScreen(this))
         when {
             where == "review" -> show(ReviewScreen(this))
+            where == "update" -> { Alarms.showUpdate(this, null); show(UpdateScreen(this)) }
             where.startsWith("session:") -> { val slot = where.removePrefix("session:"); (-1L..1L).firstNotNullOfOrNull { n -> planner.sessionsOn(LocalDate.now().plusDays(n)).firstOrNull { it.slot == slot } }?.let { Sheets.session(this, it) } }
             where.startsWith("goal:") -> where.removePrefix("goal:").toIntOrNull()?.takeIf { state.goal(it) != null }?.let { show(GoalScreen(this, it)) }
         }

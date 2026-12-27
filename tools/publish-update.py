@@ -3,10 +3,10 @@
 
     python3 tools/publish-update.py FOLDER APK
 
-FOLDER is a copy of the public repo named in app/src/main/assets/updates.txt. The script copies the
+FOLDER is a copy of the branch named in app/src/main/assets/updates.txt. The script copies the
 install file there under its version's name and adds the version to versions.json, with its notes from
-CHANGELOG.md, its size and its checksum. Commit and push that folder afterwards. It keeps the last
-three install files and the whole history. Give it only the signed file of a published release.
+CHANGELOG.md, its size and its checksum. The release workflow runs it and pushes that branch.
+It keeps the last three install files and the whole history. Give it only the signed file of a release.
 --next is for the emulator test: it writes the version after this one.
 """
 import datetime, hashlib, json, pathlib, re, shutil, sys
@@ -42,5 +42,6 @@ versions = sorted([v for v in old if v["code"] != code] + [entry], key=lambda v:
 shutil.copyfile(apk, folder / file)
 for v in versions[3:]:
     (folder / v["file"]).unlink(missing_ok=True)
+(folder / "README.md").write_text("Install files of Goal Tracker, and the list the app reads to find its updates. The release workflow writes this branch.\n")
 listing.write_text(json.dumps({"app": "goal-tracker", "versions": versions}, indent=1, ensure_ascii=False) + "\n")
 print(f"{name} (code {code}) is in {folder}: {file}, {len(data)} bytes")

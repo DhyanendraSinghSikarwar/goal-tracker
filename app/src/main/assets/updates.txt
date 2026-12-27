@@ -1,2 +1,3 @@
-# Where the app looks for its own updates: a public GitHub repo, as owner/repo. Nothing here means no updates.
-DhyanendraSinghSikarwar/goal-tracker-releases
+# Where the app looks for its own updates: a public GitHub repo and branch, as owner/repo@branch. The release
+# workflow fills that branch. Nothing here means no updates.
+DhyanendraSinghSikarwar/goal-tracker@updates

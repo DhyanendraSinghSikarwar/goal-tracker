@@ -11,13 +11,13 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 
 It has no account and no server. Progress stays on the phone. The app reads public GitHub repos without a login and never writes to them.
 
-The app looks for its own updates once a day, or when you tap **Check for updates** under Plans. It shows what is new, downloads the file, checks it, and lets Android ask you before it installs. You can skip a version or turn the daily look off.
+The app looks for its own updates once a day, and when you open it. A notification tells you about each new version once. It shows what is new, downloads the file, checks it, and lets Android ask you before it installs. You can skip a version, look yourself with **Check for updates** under Plans, or turn the messages off.
 
 ## Install it
 
 You need Android 8 or later.
 
-1. On the phone, open this repo's **Releases** page and download `goal-tracker.apk`. In a private repo, sign in to GitHub in the browser first.
+1. On the phone, open this repo's **Releases** page and download `goal-tracker.apk`. If the repo is private, sign in to GitHub in the browser first.
 2. Open the file. If Android asks, allow your browser to install apps.
 3. Tap **Install**, then open Goal Tracker and allow notifications.
 
@@ -41,12 +41,6 @@ Android only installs an update that is signed with the same key as the version 
 
 Raise `code` and `name` in `version.properties` and push to `main`. GitHub runs the tests, builds and signs the app, and puts it on the Releases page. Write what changed in `CHANGELOG.md` first.
 
-This repo is private, so phones read updates from a small public repo that holds only the install files and a list of versions. `app/src/main/assets/updates.txt` names it, as `owner/repo`. After a release, put the published file there:
-
-```sh
-python3 tools/publish-update.py ../goal-tracker-releases goal-tracker.apk
-```
-
-Then commit and push that repo. To let a copy of the app have no updates, leave only remarks in `updates.txt`.
+When all of that has passed, the workflow puts the install file and a list of versions on the branch `updates`. Phones look there once a day and when the app is opened, and announce the new version. This works only while the repo is public, because the app has no login. In a private repo, name a small public one in `app/src/main/assets/updates.txt`, as `owner/repo@branch`, and publish there with `tools/publish-update.py`. To let a copy of the app have no updates, leave only remarks in that file.
 
 `CLAUDE.md` explains how the code is laid out.

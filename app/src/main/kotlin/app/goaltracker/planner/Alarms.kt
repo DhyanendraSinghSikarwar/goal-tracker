@@ -14,6 +14,7 @@ import app.goaltracker.core.Alert
 import app.goaltracker.core.Alerts
 import app.goaltracker.core.AppState
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Release
 import app.goaltracker.core.Status
 import app.goaltracker.core.Words
 import java.time.LocalDate
@@ -24,12 +25,14 @@ import java.time.ZoneId
 object Alarms {
     private const val SOON = "before"
     private const val LATER = "after"
+    private const val NEW = "versions"
     private const val MAX = 60
 
     fun createChannels(context: Context) {
         val m = context.getSystemService(NotificationManager::class.java)
         m.createNotificationChannel(NotificationChannel(SOON, "Before a session", NotificationManager.IMPORTANCE_HIGH))
         m.createNotificationChannel(NotificationChannel(LATER, "After a session", NotificationManager.IMPORTANCE_DEFAULT))
+        m.createNotificationChannel(NotificationChannel(NEW, "New versions of the app", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun exactAllowed(context: Context): Boolean =
@@ -88,6 +91,14 @@ object Alarms {
     /** One notification per session: the question afterwards replaces the alert before. */
     private fun tag(key: String) = "session|$key"
 
+    /** Says that a new version is out. Null takes the message away. */
+    fun showUpdate(context: Context, r: Release?) {
+        if (r == null) { context.getSystemService(NotificationManager::class.java).cancel(NEW, 1); return }
+        val go = open(context, "update")
+        post(context, NEW, builder(context, NEW).setCategory(Notification.CATEGORY_RECOMMENDATION).setContentTitle("Version ${r.name} is out").setContentText(r.notes.firstOrNull() ?: "Your plans and marks stay.")
+            .setStyle(Notification.BigTextStyle().bigText(r.notes.joinToString("\n") { "• $it" }.ifEmpty { "Your plans and marks stay." })).setContentIntent(go).addAction(action("Update", go)).build())
+    }
+
     /** A button on a notification. It works without opening the app. */
     fun answer(context: Context, intent: Intent) {
         val slot = intent.getStringExtra("slot") ?: return
@@ -136,5 +147,8 @@ class AlertReceiver : BroadcastReceiver() {
 
 /** Alarms are lost on a restart, an update or a clock change. This sets them again. */
 class RestartReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Alarms.reschedule(context, Store.get(context))
+    override fun onReceive(context: Context, intent: Intent) {
+        Alarms.reschedule(context, Store.get(context))
+        Updater.schedule(context)
+    }
 }

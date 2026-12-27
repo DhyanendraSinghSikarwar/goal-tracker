@@ -255,8 +255,11 @@ class AppTest {
         var handed: File? = null
         Updater.problem = { _, _, _ -> null }; Updater.handOver = { _, f -> handed = f }
         Store.set(context, stateWith()); launch()
-        // The look once a day has found it.
+        // The look at the start has found it, and says so once.
+        val n = shown().single { it.extras.getString("android.title") == "Version 1.2.0 is out" }; assertEquals(listOf("Update"), n.actions.map { it.title.toString() })
+        Updater.look(app, opened = true); context.getSharedPreferences("updates", 0).edit().putLong("last", 0).commit(); Updater.look(app, opened = false); idle(); assertEquals(1, shown().size)
         expect("Version 1.2.0 is ready"); shot("40-update-today")
+        control.newIntent(shadowOf(n.contentIntent).savedIntent); idle(); expect("App updates"); assertTrue(shown().isEmpty()); app.back(); idle()
         tap("Update"); expect("App updates"); expect("Every session says"); expect("On this phone"); shot("41-update")
         // Android has to allow it first, once.
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
@@ -272,6 +275,15 @@ class AppTest {
         tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
         // Under Plans it is still there.
         tap("Plans"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")
+    }
+
+    @Test fun `new versions can be kept quiet`() {
+        val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+        version(1); serve { versions() }; Updater.schedule(context); assertEquals(1, jobs.allPendingJobs.size)
+        Updater.automatic(context, false); assertTrue(jobs.allPendingJobs.isEmpty())
+        Store.set(context, stateWith()); launch(); assertTrue(shown().isEmpty()); assertFalse(sees("is ready"))
+        tap("Plans"); tap("Check for updates"); expect("Version 1.2.0 is ready"); assertTrue(shown().isEmpty())
+        tap("Tell me about new versions, Off"); assertEquals(1, jobs.allPendingJobs.size)
     }
 
     @Test fun `a file that isn't right is never installed`() {

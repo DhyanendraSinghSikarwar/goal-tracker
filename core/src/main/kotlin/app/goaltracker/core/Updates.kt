@@ -24,7 +24,8 @@ data class Release(
 object Updates {
     const val LIST = "versions.json"
     private const val APP = "goal-tracker"
-    private const val DAY = 24 * 60 * 60 * 1000L
+    private const val HOUR = 60 * 60 * 1000L
+    private const val DAY = 24 * HOUR
     private const val MAX = 100_000_000L
     private val FILE = Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.apk")
     private val SHA = Regex("[0-9a-f]{64}")
@@ -50,16 +51,16 @@ object Updates {
     fun offer(list: List<Release>, installed: Int, sdk: Int, skipped: Int = 0): Release? =
         list.filter { it.code > installed && it.minSdk <= sdk }.maxByOrNull { it.code }?.takeIf { it.code != skipped }
 
-    /** Once a day is enough. A clock that was set back counts as due. */
-    fun due(last: Long, now: Long): Boolean = now - last >= DAY || now < last
+    /** By itself it looks once a day, and once an hour at most when the app is opened. A clock that was set back counts as due. */
+    fun due(last: Long, now: Long, opened: Boolean = false): Boolean = now - last >= (if (opened) HOUR else DAY - HOUR) || now < last
 
     /**
-     * The folder the versions are read from. [setting] is "owner/repo" on GitHub, or a whole address
-     * for a test. Lines that start with # are remarks. Null means that this copy has no updates.
+     * The folder the versions are read from. [setting] is "owner/repo@branch" on GitHub, or a whole
+     * address for a test. Without a branch it is main. Lines that start with # are remarks. Null means that this copy has no updates.
      */
     fun folder(setting: String): String? {
         val s = setting.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return null
-        if (Regex("[A-Za-z0-9-]+/[A-Za-z0-9._-]+").matches(s)) return "https://raw.githubusercontent.com/$s/main/"
+        Regex("([A-Za-z0-9-]+/[A-Za-z0-9._-]+)(?:@([A-Za-z0-9._-]+))?").matchEntire(s)?.let { return "https://raw.githubusercontent.com/${it.groupValues[1]}/${it.groupValues[2].ifEmpty { "main" }}/" }
         return s.takeIf { it.startsWith("http") }?.let { if (it.endsWith("/")) it else "$it/" }
     }
 

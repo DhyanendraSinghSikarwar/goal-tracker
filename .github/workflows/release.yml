@@ -138,3 +138,26 @@ jobs:
         with:
           name: emulator-release
           path: emulator-release
+
+  # The last step, only when everything before it passed: phones read this branch and announce the version.
+  announce:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the version where phones look for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$(sed -n 's/^name=//p' version.properties)" --dir dist
+          (cd dist && sha256sum -c goal-tracker.apk.sha256)
+          if git fetch --depth 1 origin updates 2>/dev/null; then git worktree add -B updates out FETCH_HEAD
+          else git worktree add --detach out && git -C out checkout --orphan updates && git -C out rm -rfq .; fi
+          python3 tools/publish-update.py out dist/goal-tracker.apk
+          cd out
+          git add -A
+          if git diff --cached --quiet; then echo "Phones know this version already."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Version $(sed -n 's/^name=//p' ../version.properties)"
+          git push origin HEAD:updates
+          echo "Phones will announce this version within a day, or when the app is opened." | tee -a "$GITHUB_STEP_SUMMARY"

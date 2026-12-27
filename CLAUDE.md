@@ -31,7 +31,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Store.kt`: the only place that saves. Every save sets the alarms again
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
-  - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo named in `assets/updates.txt`. The debug build reads from the computer that runs its emulator instead (`src/debug`)
+  - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
 
@@ -57,8 +57,10 @@ On every push, `.github/workflows/check.yml` runs the tests, lint and a debug bu
 ## Release
 
 1. Raise `code` by 1 and set `name` in `version.properties`, and add a part to `CHANGELOG.md`. The app shows those lines, so write them for the person who uses it.
-2. Push to `main`. `.github/workflows/release.yml` runs the checks, builds and signs the install file, and publishes `v<name>` with `goal-tracker.apk`.
-3. When that is green, download the published file, run `python3 tools/publish-update.py <copy of the public repo> goal-tracker.apk`, and commit and push that repo. Phones offer the update from then on. This is done by hand because the workflow's own key can't write to another repo.
+2. Push to `main`. `.github/workflows/release.yml` does the rest, each step only when the one before it passed: all tests and the emulator checks, the signed install file on the Releases page as `v<name>`, a try of that file on an emulator as an update from the release before, and last the branch `updates`.
+3. Phones read the branch `updates` once a day and when the app is opened, and show a notification: "Version x is out". Look at the run until the job `announce` is green. Before that, no phone knows about the version.
+
+When a check fails, fix it and push again. A push that doesn't change `version.properties` doesn't start a release, so start it with `gh api -X POST repos/<owner>/<repo>/actions/workflows/release.yml/dispatches -f ref=main`. Never write to the branch `updates` by hand, and never put a file there that hasn't passed.
 
 It stops when the signing secrets are missing, and does nothing when that version is already released. `signing-certificate.sha256` holds the fingerprint that every release must match.
 

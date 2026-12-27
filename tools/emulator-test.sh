@@ -115,7 +115,10 @@ if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
   trap 'kill $SERVER' EXIT
-  adb shell am force-stop "$PKG"; open_app; tap "Plans"; tap "Check for updates"; wait_for "is ready"; shot 9-update
+  # The daily look runs while the app is closed, and a notification says that a version is out.
+  adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7
+  for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep "next is out" >/dev/null && { echo "The new version was announced."; break; }; [ "$i" = 15 ] && { echo "No word of the new version."; adb logcat -d > "$OUT/log.txt"; exit 1; }; sleep 2; done
+  adb shell cmd statusbar expand-notifications; sleep 2; shot 9-announced; tap "Version $(ls "$NEXT" | sed -n 's/^goal-tracker-\(.*\)\.apk$/\1/p') is out"; wait_for "App updates"; wait_for "is ready"; shot 9-update
   tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
   any "Allow from this source" "Allow app installs"; sleep 2
   # Newer Android closes the app when this setting changes. The offer is still there after that.

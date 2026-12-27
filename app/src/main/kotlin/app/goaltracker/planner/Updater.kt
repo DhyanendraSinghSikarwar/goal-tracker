@@ -1,7 +1,12 @@
 package app.goaltracker.planner
 
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -50,6 +55,7 @@ object Updater {
     /** Called on the main thread after every change of [step]. Set only while the app is on screen. */
     var watcher: (() -> Unit)? = null
 
+    private const val JOB = 7
     @Volatile private var cancelled = false
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -71,7 +77,7 @@ object Updater {
     fun available(c: Context): Boolean = folder(c) != null
 
     fun automatic(c: Context): Boolean = prefs(c).getBoolean("auto", true)
-    fun automatic(c: Context, on: Boolean) = prefs(c).edit().putBoolean("auto", on).apply()
+    fun automatic(c: Context, on: Boolean) { prefs(c).edit().putBoolean("auto", on).commit(); schedule(c) }
 
     /** The versions from the last check, newest first. */
     fun known(c: Context): List<Release> = prefs(c).getString("list", null)?.let { runCatching { Updates.parse(it) }.getOrNull() }.orEmpty()
@@ -79,27 +85,37 @@ object Updater {
     /** The version to offer, or null. A skipped one comes back when a newer one is out, or when [skippedToo]. */
     fun pending(c: Context, skippedToo: Boolean = false): Release? = Updates.offer(known(c), installed(c), Build.VERSION.SDK_INT, if (skippedToo) 0 else prefs(c).getInt("skip", 0))
 
-    fun skip(c: Context, r: Release) = prefs(c).edit().putInt("skip", r.code).apply()
+    fun skip(c: Context, r: Release) { prefs(c).edit().putInt("skip", r.code).apply(); Alarms.showUpdate(c, null) }
 
-    /** The quiet look, once a day. It says nothing when it fails. */
-    fun checkDaily(c: Context) {
-        if (available(c) && automatic(c) && step !is Step.Loading && Updates.due(prefs(c).getLong("last", 0), System.currentTimeMillis())) check(c, quiet = true)
+    /** Android starts the daily look, also when the app is closed, and only with a connection. */
+    fun schedule(c: Context) {
+        val jobs = c.getSystemService(JobScheduler::class.java) ?: return
+        if (!available(c) || !automatic(c)) { jobs.cancel(JOB); return }
+        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(c, UpdateJob::class.java)).setPeriodic(24 * 60 * 60 * 1000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
     }
 
-    fun check(context: Context, quiet: Boolean = false) {
+    /** The quiet look, once a day, and when the app is opened. It says nothing when it fails. */
+    fun look(c: Context, opened: Boolean, done: () -> Unit = {}) {
+        if (available(c) && automatic(c) && step !is Step.Loading && Updates.due(prefs(c).getLong("last", 0), System.currentTimeMillis(), opened)) check(c, quiet = true, done) else done()
+    }
+
+    fun check(context: Context, quiet: Boolean = false, done: () -> Unit = {}) {
         val c = context.applicationContext
-        val from = folder(c) ?: return
-        if (step is Step.Loading || step === Step.Checking) return
+        val from = folder(c)
+        if (from == null || step is Step.Loading || step === Step.Checking) { done(); return }
         if (!quiet) { step = Step.Checking; watcher?.invoke() }
         run {
             try {
                 val text = open(c, from + Updates.LIST).body.use { it.readBytes().decodeToString() }
                 Updates.parse(text)
                 prefs(c).edit().putString("list", text).putLong("last", System.currentTimeMillis()).apply()
+                // One notification for each version. Someone who looked by hand has seen it already.
+                val r = pending(c)
+                if (r != null && prefs(c).getInt("told", 0) != r.code) { prefs(c).edit().putInt("told", r.code).commit(); if (quiet) Alarms.showUpdate(c, r) }
                 if (!quiet) set(if (pending(c, true) == null) Step.Latest else Step.Idle) else main.post { watcher?.invoke() }
             } catch (e: Exception) {
                 if (!quiet) set(Step.Failed(e.message ?: "Couldn’t look for updates. Try again later."))
-            }
+            } finally { main.post(done) }
         }
     }
 
@@ -210,6 +226,7 @@ object Updater {
         if (seen == now) return null
         prefs(c).edit().putInt("seen", now).apply()
         dir(c).listFiles()?.forEach { it.delete() }
+        Alarms.showUpdate(c, null)
         return if (seen in 1 until now) known(c).firstOrNull { it.code == now }?.takeIf { it.notes.isNotEmpty() } else null
     }
 
@@ -232,6 +249,12 @@ object Updater {
 
     /** For tests only. */
     internal fun forget() { step = Step.Idle; watcher = null; cancelled = false; run = { worker.execute(it) }; open = ::get; problem = ::problemWith; handOver = ::startInstaller }
+}
+
+/** Looks for a new version once a day. */
+class UpdateJob : JobService() {
+    override fun onStartJob(p: JobParameters): Boolean { Updater.look(this, opened = false) { jobFinished(p, false) }; return true }
+    override fun onStopJob(p: JobParameters) = false
 }
 
 class InstallReceiver : BroadcastReceiver() {

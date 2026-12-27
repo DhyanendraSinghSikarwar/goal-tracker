@@ -35,12 +35,13 @@ class UpdatesTest {
 
     @Test fun `it looks once a day`() {
         val hour = 3_600_000L
-        assertTrue(Updates.due(0, 100 * hour)); assertFalse(Updates.due(100 * hour, 123 * hour)); assertTrue(Updates.due(100 * hour, 124 * hour))
+        assertTrue(Updates.due(0, 100 * hour)); assertFalse(Updates.due(100 * hour, 122 * hour)); assertTrue(Updates.due(100 * hour, 102 * hour, opened = true)); assertFalse(Updates.due(100 * hour, 100 * hour + 60_000, opened = true)); assertTrue(Updates.due(100 * hour, 124 * hour))
         assertTrue(Updates.due(200 * hour, 100 * hour))
     }
 
     @Test fun `the address is one setting, and other places are refused`() {
         assertEquals("https://raw.githubusercontent.com/anna/app-files/main/", Updates.folder("# where\n\nanna/app-files\n"))
+        assertEquals("https://raw.githubusercontent.com/anna/app/updates/", Updates.folder("anna/app@updates"))
         assertEquals("http://10.0.2.2:8088/", Updates.folder("http://10.0.2.2:8088"))
         assertNull(Updates.folder("# nothing\n")); assertNull(Updates.folder("what is this"))
         assertTrue(Updates.mayRead("https://raw.githubusercontent.com/anna/app-files/main/versions.json"))

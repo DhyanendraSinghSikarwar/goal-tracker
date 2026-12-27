@@ -22,14 +22,14 @@ class UpdateScreen(app: MainActivity) : Screen(app) {
                     else if (step === Updater.Step.Latest) add(column(text("You have the newest version", 18f, Weight.BOLD), text("Version ${app.version()}"), gap = 4).box(Colors.YELLOW, 20).pad(18, 16), 10)
                 }
             }
-            add(toggle("Look for updates once a day", Updater.automatic(app)) { Updater.automatic(app, it) }, 14)
+            add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 14)
             val all = Updater.known(app)
             if (all.isNotEmpty()) {
                 add(heading("All versions"), 22)
                 val mine = Updater.installed(app)
                 for (v in all) add(version(v, if (v.code == mine) "On this phone" else if (v.code > mine) "New" else null), 8)
             }
-            add(note("The app only asks GitHub for the list of versions. It sends nothing about you or your plans."), 16)
+            add(note("The app looks once a day, and when you open it. It only asks GitHub for the list of versions. It sends nothing about you or your plans."), 16)
         }
         val busy = step is Updater.Step.Loading
         val buttons = column(gap = 8).apply {
