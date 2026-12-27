@@ -16,6 +16,7 @@ import app.goaltracker.core.AppState
 import app.goaltracker.core.PlanParser
 import app.goaltracker.core.Planner
 import app.goaltracker.core.SourceKind
+import app.goaltracker.core.StateJson
 import app.goaltracker.core.Status
 import java.io.File
 import java.io.FileOutputStream
@@ -103,6 +104,7 @@ class AppTest {
         Alarms.createChannels(context)
         Updater.forget()
         Updater.run = { } // no test reaches the internet
+        AutoBackup.forget(); AutoBackup.run = { it() }
     }
 
     @After fun stop() { if (::control.isInitialized) control.pause().stop().destroy(); Store.forget() }
@@ -234,6 +236,32 @@ class AppTest {
         val slot = Planner(app.state, today).sessionsOn(today).first { it.goal.spec.name == "Coding" }.slot
         control.newIntent(Intent(context, MainActivity::class.java).putExtra("open", "session:$slot")); idle()
         assertTrue(app.sheetOpen); expect("Where to practise")
+    }
+
+    // ---- the backup ----
+
+    @Test fun `the backup saves by itself, once for each change`() {
+        val files = mutableMapOf<String, String>(); var works = true; var count = 0
+        AutoBackup.write = { _, _, name, text -> if (!works) throw IllegalStateException("gone"); files[name] = text; count++ }
+        Store.set(context, stateWith()); launch(); tap("Plans"); expect("Automatic backup"); tap("Automatic backup, Off"); shot("66-backup-off")
+        tap("Choose a folder"); assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, shadowOf(app).nextStartedActivityForResult.intent.action)
+        AutoBackup.use(app, android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ADocuments")) {}; idle()
+        assertEquals(setOf("goal-tracker-$today.json"), files.keys); assertEquals(app.state, StateJson.read(files.values.single()))
+        control.pause().stop(); assertEquals(1, count) // nothing changed
+        control.restart().start().resume(); Store.update(context) { Actions.dayOff(it, today.plusDays(3), true) }; control.pause().stop(); assertEquals(2, count)
+        assertEquals(app.state, StateJson.read(files.values.single()))
+        control.restart().start().resume(); idle(); app.reset(PlansScreen(app)); idle(); tap("Automatic backup, Saved today"); expect("Goes to Documents. Last saved today."); shot("67-backup-on"); app.closeSheet()
+        // The folder is gone: it says so, and tries again.
+        works = false; Store.update(context) { Actions.dayOff(it, today.plusDays(4), true) }; control.pause().stop(); control.restart().start().resume(); idle()
+        app.reset(TodayScreen(app)); idle(); expect("The backup stopped"); works = true; control.pause().stop(); control.restart().start().resume(); idle(); assertFalse(sees("The backup stopped"))
+        AutoBackup.off(context); Store.update(context) { Actions.dayOff(it, today.plusDays(5), true) }; control.pause().stop(); assertEquals(3, count)
+        control.restart().start().resume()
+    }
+
+    @Test fun `the backup is offered once there is something to lose`() {
+        Store.set(context, used()); launch(); expect("Keep your progress safe"); shot("67-backup-offer")
+        tap("Choose a folder"); expect("Automatic backup"); app.closeSheet(); idle(); tap("No"); assertFalse(sees("Keep your progress safe"))
+        control.pause().stop().destroy(); launch(); assertFalse(sees("Keep your progress safe"))
     }
 
     // ---- updates of the app itself ----

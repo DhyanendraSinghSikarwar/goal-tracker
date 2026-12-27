@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
@@ -110,6 +111,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() { Updater.watcher = null; super.onPause() }
+
+    override fun onStop() { AutoBackup.save(this, state); super.onStop() }
 
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
 
@@ -266,6 +269,10 @@ class MainActivity : Activity() {
     private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
     fun pickBackup() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP)
 
+    /** A folder for the automatic backup. Documents is offered first, because Android refuses some others. */
+    fun pickFolder() = start(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), PICK_FOLDER)
+
     fun saveFile(name: String, type: String, text: String) {
         toSave.writeText(text)
         start(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), SAVE)
@@ -280,6 +287,7 @@ class MainActivity : Activity() {
         when (code) {
             PICK_PLAN -> openPlan(uri, newVersionOf)
             PICK_BACKUP -> background({ readText(uri) }) { r -> r.onSuccess { PlansScreen.restore(this, it) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
+            PICK_FOLDER -> AutoBackup.use(this, uri) { ok -> if (!isDestroyed) { closeSheet(); refresh(); toast(if (ok) "Backup saved in ${AutoBackup.folderName(this)}" else "Couldn’t save there. Choose another folder.") } }
             SAVE -> background({ val text = toSave.readBytes(); contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) }; toSave.delete() }) { r -> toast(if (r.isSuccess) "Saved" else "Couldn’t save the file.") }
         }
     }
@@ -331,6 +339,7 @@ class MainActivity : Activity() {
         private const val PICK_PLAN = 1
         private const val PICK_BACKUP = 2
         private const val SAVE = 3
+        private const val PICK_FOLDER = 4
         private const val TYPED = "typed"
         private const val VERSION_OF = "version-of"
     }

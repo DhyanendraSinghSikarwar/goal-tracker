@@ -9,7 +9,7 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **Changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 
-It has no account and no server. Progress stays on the phone. The app reads public GitHub repos without a login and never writes to them.
+It has no account and no server. Progress stays on the phone. The app can save a copy by itself each day, in a folder you choose, and keeps the last 7 days. It reads public GitHub repos without a login and never writes to them.
 
 The app looks for its own updates once a day, and when you open it. A notification tells you about each new version once. It shows what is new, downloads the file, checks it, and lets Android ask you before it installs. You can skip a version, look yourself with **Check for updates** under Plans, or turn the messages off.
 

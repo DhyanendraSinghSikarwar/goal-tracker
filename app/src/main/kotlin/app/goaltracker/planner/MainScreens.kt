@@ -61,6 +61,8 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         Updater.pending(app)?.let { r ->
             out += row(column(text("Version ${r.name} is ready", 16f, Weight.BOLD), note("Your plans and marks stay."), gap = 2).grow(), pill("Update", Colors.INK, Color.WHITE) { app.show(UpdateScreen(app)) }).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
         }
+        if (AutoBackup.failed(app)) out += row(column(text("The backup stopped", 16f, Weight.BOLD), note("The folder can’t be reached any more."), gap = 2).grow(), pill("Fix", Colors.INK, Color.WHITE) { Sheets.backups(app) }).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
+        else if (AutoBackup.offer(app, state)) out += column(text("Keep your progress safe", 16f, Weight.BOLD), note("It is only on this phone. The app can save a copy by itself each day."), row(pill("Choose a folder", Colors.INK, Color.WHITE) { Sheets.backups(app) }, pill("No", Color.WHITE) { AutoBackup.noOffer(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 12)
         // The time of a session is over: ask, and keep asking until there is an answer.
         val open = planner.waiting(app.nowMinutes())
         open.firstOrNull()?.let { s ->
@@ -393,6 +395,7 @@ class PlansScreen(app: MainActivity) : Screen(app) {
             add(heading("Settings"), 24)
             add(setting("Hours and alerts", "Sleep, office, days off") { app.show(HoursScreen(app, false)) }, 8)
             add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
+            add(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }, 8)
             add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
             if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
             add(note("Version ${app.version()}. Your progress stays on this phone. The app goes online only to read plans and its own updates from GitHub."), 16)

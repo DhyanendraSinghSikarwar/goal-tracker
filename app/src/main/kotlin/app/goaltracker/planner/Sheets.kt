@@ -101,6 +101,15 @@ object Sheets {
     private fun Ui.big(icon: Icon, label: String, sub: String?, fill: Int, ink: Int, action: () -> Unit) =
         row(icon(icon, ink, 26, 3f), column(text(label, 18f, Weight.BOLD, ink), sub?.let { text(it, 14f, color = ink) }).grow(), gap = 14).box(fill, 18).pad(18, 14).tap(listOfNotNull(label, sub).joinToString(". "), action)
 
+    /** The automatic backup: what it does, where it goes, and how to stop it. */
+    fun backups(app: MainActivity) = open(app) {
+        val on = AutoBackup.folder(app) != null
+        val last = AutoBackup.savedOn(app)
+        column(title("Automatic backup"), text(if (AutoBackup.failed(app)) "The last backup didn’t work. Choose the folder again." else if (on) "Goes to ${AutoBackup.folderName(app)}. Last saved ${last?.let { if (it == app.today()) "today" else "on ${Words.date(it)}" } ?: "never"}." else "The app saves your plans and marks in a folder you choose, each day that something changed. It keeps the last 7 days."),
+            note("The files stay in that folder when you remove the app. To be safe when the phone is lost, pick a folder that is copied to your computer or cloud."),
+            main(if (on) "Choose another folder" else "Choose a folder") { app.pickFolder() }.top(12), if (on) second("Turn it off") { AutoBackup.off(app); app.closeSheet(); app.refresh() } else null, second("Close") { app.closeSheet() }, gap = 8)
+    }
+
     private fun marked(app: MainActivity, s: Session) = open(app) {
         val said = when (s.status) { Status.DONE -> "Done"; Status.SHORT -> "Short version done"; Status.PART -> "Not finished"; else -> "Missed" }
         column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), if (s.status == Status.PART) text(goesOn(app, app.state, s, false), 15.5f) else null, main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)

@@ -33,6 +33,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
+  - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
 
@@ -56,6 +57,8 @@ The second compiles the app against a copy of Android from Maven Central, taps t
 On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, reads a public repo, and lets the app update itself to a next version (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
 
 ## Release
+
+Release in small steps: one or two features each, named 1.4.0, 1.4.1, 1.4.2 and so on. `code` always rises by 1 and never goes back.
 
 1. Raise `code` by 1 and set `name` in `version.properties`, and add a part to `CHANGELOG.md`. The app shows those lines, so write them for the person who uses it.
 2. Push to `main`. `.github/workflows/release.yml` does the rest, each step only when the one before it passed: all tests and the emulator checks, the signed install file on the Releases page as `v<name>`, a try of that file on an emulator as an update from the release before, and last the branch `updates`.

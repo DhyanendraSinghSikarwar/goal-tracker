@@ -2,6 +2,9 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.0 (27 Dec 2026)
+- Automatic backup: the app saves your plans and marks each day in a folder you choose, and keeps the last 7 days
+
 ## 1.3.0 (27 Dec 2026)
 - Each session says where to practise, with links that open on a tap
 - When a session is over, the app asks if you finished the topic. If not, the same session comes again next time

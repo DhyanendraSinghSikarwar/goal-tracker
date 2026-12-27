@@ -2,7 +2,8 @@
 # Installs the debug build on a running emulator and uses it like a person: share a plan, build the
 # day, wait for a real alert, mark sessions and install an update. Pictures and logs go to the folder
 # given as the second argument. With an older install file as the fourth, the test starts from that one.
-# With a folder made by publish-update.py as the fifth, the app then updates itself from there.
+# With a folder made by publish-update.py as the fifth, the app then updates itself from there. With
+# "live:1.4.0" as the fifth, the app only has to find, download and install that version from GitHub.
 set -euo pipefail
 APK=$1; OUT=$2; PKG=${3:-app.goaltracker.planner.debug}; FIRST=${4:-$APK}; NEXT=${5:-}
 mkdir -p "$OUT"
@@ -31,9 +32,31 @@ open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity
 # Taps the first of these texts that is on the screen.
 any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
 
+# From the notification to the new version, as a person would do it.
+update_itself() { # the name of the new version
+  for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep -F "Version $1 is out" >/dev/null && { echo "The new version was announced."; break; }; [ "$i" = 15 ] && { echo "No word of the new version."; adb logcat -d > "$OUT/log.txt"; exit 1; }; sleep 2; done
+  adb shell cmd statusbar expand-notifications; sleep 2; shot 9-announced; tap "Version $1 is out"; wait_for "App updates"; wait_for "is ready"; shot 9-update
+  tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
+  any "Allow from this source" "Allow app installs"; sleep 2
+  # Newer Android closes the app when this setting changes. The offer is still there after that.
+  adb shell input keyevent KEYCODE_BACK; sleep 2; open_app; sleep 2
+  if ! screen | grep -qE 'text="(Install|Download and install)"'; then tap "Update"; fi
+  any "Install" "Download and install"; sleep 5; shot 9-android-asks
+  any "Update" "Install"
+  for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=$1" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
+  open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
+  tap "Today"; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
+  echo "The app updated itself and kept the marks."
+}
+
 # A busy emulator can freeze its own home screen, and that message would cover the app.
 adb shell settings put global hide_error_dialogs 1
 for _ in $(seq 1 30); do [ "$(adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 3; done
+if [[ "$NEXT" == live:* ]]; then
+  # GitHub keeps what it gave out for some minutes, so the new version may not be there yet.
+  LIST=https://raw.githubusercontent.com/$(sed 's/@/\//' <<< "$(grep -v '^#' app/src/main/assets/updates.txt | head -1)")/versions.json
+  for i in $(seq 1 40); do curl -fsS "$LIST" 2>/dev/null | grep -qF "\"${NEXT#live:}\"" && break; [ "$i" = 40 ] && { echo "The list doesn't name ${NEXT#live:}."; exit 1; }; sleep 20; done
+fi
 adb install -r "$FIRST"
 adb logcat -c || true # Android 8 sometimes refuses
 # Drawing starts in 5 minutes with an alert 3 minutes before, so that is due in about 2. It is over 10 minutes from now.
@@ -63,6 +86,15 @@ tap "Looks right"; wait_for "Your fixed hours"; shot 2-hours
 tap "Build my day"; sleep 2
 if screen | grep -qF "Allow"; then shot 3-permission; tap "Allow"; fi
 wait_for "Reading 1"; shot 4-today
+if [[ "$NEXT" == live:* ]]; then
+  # The published version before this one looks at the real list. It must hear of the new one, and install it.
+  tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
+  adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+  adb shell am force-stop "$PKG"; open_app; sleep 5; adb shell input keyevent KEYCODE_HOME
+  adb shell cmd jobscheduler run -f "$PKG" 7 || true
+  update_itself "${NEXT#live:}"
+  exit 0
+fi
 adb shell dumpsys alarm > "$OUT/alarms.txt"
 grep -q "$PKG" "$OUT/alarms.txt"
 adb shell input keyevent KEYCODE_HOME
@@ -96,7 +128,13 @@ for n in 10 20 40 60 0; do
   tap "Find plans"; sleep 8
   said=$(screen | grep -oE 'Couldn’t reach GitHub|GitHub answered with an error \([0-9]+\)|GitHub is limiting requests' | head -1 || true)
   [ -z "$said" ] && break
-  echo "The app said: $said"; sleep "$n"
+  echo "The app said: $said"
+  # Test machines share their internet address, so others can use up what GitHub allows without a login. The file itself has no such limit.
+  if [ "$said" = "GitHub is limiting requests" ] && [ "$n" -ge 20 ] && [[ "$LINK" != *README.md ]]; then
+    echo "::warning::GitHub limits this machine. Reading one file by its link, not the repo's list."
+    tap "$LINK"; adb shell input keyevent KEYCODE_MOVE_END; adb shell input text "/blob/main/README.md"; LINK=$LINK/blob/main/README.md; sleep 1; continue
+  fi
+  sleep "$n"
 done
 wait_for "1 MD file in this place"; shot 8-github
 # When its time is over, the app asks about the session by itself, though it was updated in between.
@@ -111,25 +149,19 @@ adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shel
 adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?"; shot 8-asks-again
 tap "No, continue next time"; wait_for "New finish date"
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
+# The backup goes to a folder the person picks in Android's own window.
+adb shell mkdir -p /sdcard/Documents; tap "Plans"; adb shell input swipe 500 1500 500 500; sleep 1
+tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder
+any "Use this folder" "Select"; sleep 2; if screen | grep -i 'text="Allow"' > /dev/null; then tap "Allow"; fi
+for i in $(seq 1 15); do adb shell ls /sdcard/Documents | grep "goal-tracker-.*json" && break; [ "$i" = 15 ] && { echo "No backup in the folder."; shot failed; exit 1; }; sleep 1; done
+wait_for "Saved today"; shot 8-backup
 if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
   trap 'kill $SERVER' EXIT
   # The daily look runs while the app is closed, and a notification says that a version is out.
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7
-  for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep "next is out" >/dev/null && { echo "The new version was announced."; break; }; [ "$i" = 15 ] && { echo "No word of the new version."; adb logcat -d > "$OUT/log.txt"; exit 1; }; sleep 2; done
-  adb shell cmd statusbar expand-notifications; sleep 2; shot 9-announced; tap "Version $(ls "$NEXT" | sed -n 's/^goal-tracker-\(.*\)\.apk$/\1/p') is out"; wait_for "App updates"; wait_for "is ready"; shot 9-update
-  tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
-  any "Allow from this source" "Allow app installs"; sleep 2
-  # Newer Android closes the app when this setting changes. The offer is still there after that.
-  adb shell input keyevent KEYCODE_BACK; sleep 2; open_app; sleep 2
-  if ! screen | grep -qE 'text="(Install|Download and install)"'; then tap "Update"; fi
-  any "Install" "Download and install"; sleep 5; shot 9-android-asks
-  any "Update" "Install"
-  for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=.*-next" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
-  open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
-  tap "Today"; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
-  echo "The app updated itself and kept the marks."
+  update_itself "$(ls "$NEXT" | sed -n 's/^goal-tracker-\(.*\)\.apk$/\1/p')"
 fi
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
