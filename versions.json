@@ -2,6 +2,18 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 5,
+   "name": "1.4.0",
+   "date": "2026-12-27",
+   "file": "goal-tracker-1.4.0.apk",
+   "size": 925533,
+   "sha256": "18a0d027d3cf9e42ca07263399fca10ee1c8a18e7bc4834a0b56e019ae7a4c58",
+   "minSdk": 26,
+   "notes": [
+    "Automatic backup: the app saves your plans and marks each day in a folder you choose, and keeps the last 7 days"
+   ]
+  },
+  {
    "code": 4,
    "name": "1.3.0",
    "date": "2026-12-27",
