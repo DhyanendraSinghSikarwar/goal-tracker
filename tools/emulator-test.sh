@@ -2,7 +2,7 @@
 # Installs the debug build on a running emulator and uses it like a person: share a plan, build the
 # day, and wait for a real alert. Pictures and logs go to the folder given as the second argument.
 set -euo pipefail
-APK=$1; OUT=$2; PKG=app.goaltracker.planner.debug
+APK=$1; OUT=$2; PKG=${3:-app.goaltracker.planner.debug}
 mkdir -p "$OUT"
 adb() { timeout 60 "$(type -P adb)" "$@" </dev/null; } # nothing here may wait forever
 

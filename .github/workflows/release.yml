@@ -24,8 +24,28 @@ jobs:
     permissions:
       contents: read
 
+  # First, so that a wrong secret shows in seconds and by name.
+  key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the signing key
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          stop() { echo "::error::$1 See README.md, Signing key."; exit 1; }
+          [ -n "$KEY" ] || stop "The secret SIGNING_KEY is missing."
+          [ -n "$PASSWORD" ] || stop "The secret SIGNING_PASSWORD is missing."
+          file="$RUNNER_TEMP/release.p12"; trap 'rm -f "$file"' EXIT
+          printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$file" 2>/dev/null || stop "SIGNING_KEY isn't the whole text of SIGNING_KEY.txt."
+          openssl asn1parse -inform DER -in "$file" -noout 2>/dev/null || stop "SIGNING_KEY isn't the whole text of SIGNING_KEY.txt."
+          PASSWORD=$(printf '%s' "$PASSWORD" | tr -d '[:space:]'); export PASSWORD
+          openssl pkcs12 -in "$file" -passin env:PASSWORD -nokeys -out /dev/null 2>/dev/null || stop "SIGNING_PASSWORD doesn't open the key. It must be the text of SIGNING_PASSWORD.txt, made together with that key."
+          echo "Both secrets are there and belong together."
+
   release:
-    needs: check
+    needs: [check, key]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -44,16 +64,6 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Stop without the signing key
-        if: steps.v.outputs.new == 'true'
-        env:
-          KEY: ${{ secrets.SIGNING_KEY }}
-          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: |
-          if [ -z "$KEY" ] || [ -z "$PASSWORD" ]; then
-            echo "::error::The secrets SIGNING_KEY and SIGNING_PASSWORD are missing. See README.md, Signing key."
-            exit 1
-          fi
       - uses: actions/setup-java@v4
         if: steps.v.outputs.new == 'true'
         with: { distribution: temurin, java-version: "21" }
@@ -63,8 +73,9 @@ jobs:
         if: steps.v.outputs.new == 'true'
         env:
           KEY: ${{ secrets.SIGNING_KEY }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          SIGNING_STORE_PASSWORD=$(printf '%s' "$PASSWORD" | tr -d '[:space:]'); export SIGNING_STORE_PASSWORD
           export SIGNING_KEY_FILE="$RUNNER_TEMP/release.p12"
           printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$SIGNING_KEY_FILE"
           trap 'rm -f "$SIGNING_KEY_FILE"' EXIT
@@ -81,7 +92,7 @@ jobs:
             echo "::error::This key isn't the one earlier releases were signed with. Phones would refuse the update."
             exit 1
           fi
-          echo "Signed with certificate $now" >> "$GITHUB_STEP_SUMMARY"
+          echo "Signed with certificate $now" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish
         if: steps.v.outputs.new == 'true'
         env:
@@ -90,3 +101,35 @@ jobs:
           gh release create "v${{ steps.v.outputs.name }}" dist/goal-tracker.apk dist/goal-tracker.apk.sha256 \
             --title "Goal Tracker ${{ steps.v.outputs.name }}" --target "$GITHUB_SHA" \
             --notes "Download goal-tracker.apk on an Android phone (Android 8 or later), open it, and allow the install. It installs over the version you have and keeps your progress."
+
+  # Takes the published file, as a phone would, and uses it.
+  try:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the published file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$(sed -n 's/^name=//p' version.properties)" --dir dist
+          (cd dist && sha256sum -c goal-tracker.apk.sha256)
+      - name: Let the emulator use the machine's hardware
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: bash tools/emulator-test.sh dist/goal-tracker.apk emulator-release app.goaltracker.planner
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-release
+          path: emulator-release
