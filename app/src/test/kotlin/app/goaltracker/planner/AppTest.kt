@@ -218,7 +218,7 @@ class AppTest {
 
     @Test fun `a first goal without any file`() {
         launch(); tap("Add one goal. Type its name, days and time. No file needed"); shot("98-goal-form"); tap("Add it"); expect("Add a goal")
-        fields()[0].setText("Guitar lessons"); idle(); expect("20 sessions, finished on"); fields()[1].setText("Chords\nRhythm"); idle(); tap("More, Sessions"); expect("21 sessions, finished on")
+        fields()[0].setText("Guitar lessons"); idle(); expect("20 sessions, finished on"); fields()[1].setText("Chords\nRhythm"); idle(); tap("More, How many"); expect("21 sessions, finished on")
         shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours"); tap("Build my day"); assertTrue(app.state.setUp)
         val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertNotNull(g.target)
         tap("Plans"); expect("Made in the app"); shot("100-own-plan")
@@ -858,5 +858,14 @@ class AppTest {
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-goal")
         app.show(HoursScreen(app, false)); idle(); shot("small-hours"); app.show(ReviewScreen(app)); idle(); shot("small-review")
         app.reset(PlansScreen(app)); idle(); shot("small-plans"); app.reset(YouScreen(app)); idle(); shot("small-you"); app.show(ProfileScreen(app)); idle(); shot("small-profile"); app.reset(TodayScreen(app)); idle(); Sheets.session(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); shot("small-session"); tap("Swap with another session"); shot("small-swap"); app.closeSheet(); Sheets.session(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); tap("More"); shot("small-more"); app.closeSheet(); idle(); app.reset(PlansScreen(app)); idle(); Sheets.extraClasses(app, null); idle(); shot("small-extra")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun `the newer screens fit on small phones too`() {
+        Store.set(context, Actions.addTodo(used(), "Post the letter to the garden club before the office closes", today)); launch(); shot("small-todo")
+        app.show(GoalForm(app)); idle(); shot("small-form"); app.show(SessionsScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-sessions"); tap(texts().last { it.startsWith("Done, ") }); shot("small-sessions-done")
+        app.reset(MonthScreen(app, today.withDayOfMonth(1))); idle(); shot("small-month")
+        app.show(HelpScreen(app)); idle(); for (q in listOf("I can’t do a session today", "An alert didn’t come", "How do I move to a new phone?")) { tap(q); shot("small-help") }
+        app.show(GuideScreen(app, again = true)); idle(); shot("small-guide-1"); tap("Next"); shot("small-guide-2"); tap("Next"); shot("small-guide-3"); app.reset(TodayScreen(app)); idle(); Sheets.todo(app, null); idle(); shot("small-todo-sheet")
+        app.reset(StartScreen(app)); idle(); shot("small-start"); app.reset(YouScreen(app)); idle(); Sheets.deleteAll(app); idle(); shot("small-delete")
     }
 }

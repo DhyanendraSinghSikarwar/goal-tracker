@@ -13,8 +13,6 @@ on:
     paths: [version.properties]
   workflow_dispatch:
 
-concurrency: release
-
 permissions:
   contents: write
 
@@ -44,8 +42,25 @@ jobs:
           openssl pkcs12 -in "$file" -passin env:PASSWORD -nokeys -out /dev/null 2>/dev/null || stop "SIGNING_PASSWORD doesn't open SIGNING_KEY. Copy both files again, each one whole."
           echo "Both secrets are there and belong together."
 
+  # Versions go out one after another, in the order they were pushed. Their checks can run side by side.
+  turn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: read
+    steps:
+      - name: Wait until earlier releases have ended
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            before=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?per_page=50" --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .status != \"completed\") | .run_number] | length") || before=unknown
+            [ "$before" = 0 ] && break
+            echo "Earlier releases still at work: $before"; sleep 60
+          done
+
   release:
-    needs: [check, key]
+    needs: [check, key, turn]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30

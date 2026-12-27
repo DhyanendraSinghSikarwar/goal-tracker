@@ -42,7 +42,7 @@ class GoalForm(app: MainActivity) : Screen(app) {
             add(choice(listOf(GoalKind.COURSE to "It has an end", GoalKind.HABIT to "It is a habit"), kind) { kind = it; app.refresh() })
             add(text("Name", 15f, Weight.SEMI), 16)
             add(field(if (kind == GoalKind.COURSE) "For example, guitar lessons" else "For example, evening walk", name) { name = it; told() }, 6)
-            if (kind == GoalKind.COURSE) add(stepper("Sessions", total, 1..999) { total = it; told() }, 16)
+            if (kind == GoalKind.COURSE) add(stepper("How many", total, 1..999) { total = it; told() }, 16)
             add(stepper("Length of one", length, 5..480, if (length < 30) 5 else 15, Words::length) { val small = length < 30; length = it; if (small != it < 30) app.refresh() else told() }, 8)
             add(text("Days", 15f, Weight.SEMI), 16)
             add(dayPicker(days) { days = it; told() }, 6)

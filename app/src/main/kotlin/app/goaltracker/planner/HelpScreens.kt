@@ -21,7 +21,7 @@ class GuideScreen(app: MainActivity, private val again: Boolean = false) : Scree
             column(sample("7 AM", "Practice 4", 0), sample("6:15 PM", "Spanish 12", 1), sample("8 PM", "Run", 2), gap = 8)
         },
         Page("Say how it went", "When a session is over, the app asks if you finished. If you can’t do one, tap it, and it goes to the next session. The rest moves along.") {
-            column(text("Did you finish this topic?", 17f, Weight.BOLD), text("Spanish 12", 15f), row(pill("Yes, completed", Colors.INK, Colors.ON_INK), pill("No, continue next time", Colors.CARD), gap = 8).top(8), gap = 2).box(Colors.ACCENT, 18).pad(16, 14)
+            column(text("Did you finish this topic?", 17f, Weight.BOLD), text("Spanish 12", 15f), Flow(app, 8, 8).apply { addView(pill("Yes, completed", Colors.INK, Colors.ON_INK)); addView(pill("No, continue next time", Colors.CARD)) }.top(8), gap = 2).box(Colors.ACCENT, 18).pad(16, 14)
         },
         Page("See when you will finish", "Every goal has a finish date. It moves when you miss a session or do more, so you always know where you stand.") {
             val tone = Colors.palette.tones.first()
