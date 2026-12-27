@@ -26,6 +26,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
   - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
   - `Updates.kt`: the list of published versions, and which one to offer
+  - `Planner.week`, `behind` and `find`: the look back and the search
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
@@ -33,9 +34,12 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
+  - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
+  - `Focus.kt`: the timer. It lives in its own preferences, not in `AppState`, and an alarm ends it. While it runs, the question of the schedule waits
+  - `NextWidget.kt`: the home screen widget. Its words come from `Glance.kt` in `core`. `res/layout` exists only for it
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
-- `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
+- `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.
 
 To add something a person can do: write it in `Actions.kt` with a test, then add a screen that shows the moved dates before saving (`Sheets.kt` has the pattern) and saves through `app.change(...)`, which gives an Undo.
 

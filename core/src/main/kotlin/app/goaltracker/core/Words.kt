@@ -8,7 +8,11 @@ object Words {
     private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
     private val LONG = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
+    /** Set from the settings whenever they are read or changed. */
+    @Volatile var clock24 = false
+
     fun time(minutes: Int): String {
+        if (clock24) return "%02d:%02d".format(minutes / 60 % 24, minutes % 60)
         val h = minutes / 60 % 24
         val m = minutes % 60
         return "${(h + 11) % 12 + 1}${if (m == 0) "" else ":%02d".format(m)} ${if (h < 12) "AM" else "PM"}"

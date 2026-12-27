@@ -8,7 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import app.goaltracker.core.AppState
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Theme
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.Executors
@@ -73,8 +74,9 @@ class MainActivity : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         ui = Ui(this)
+        useLook()
         page = FrameLayout(this)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); addView(page) }
+        root = FrameLayout(this).apply { setBackgroundColor(Colors.PAPER); addView(page) }
         setContentView(root)
         @Suppress("DEPRECATION", "UNCHECKED_CAST") val kept = lastNonConfigurationInstance as? List<Screen>
         when {
@@ -105,14 +107,14 @@ class MainActivity : Activity() {
         // The day may have changed, or a notification button may have been used.
         if (stack.isNotEmpty() && sheet == null) refresh()
         if (state.setUp) worker.execute { Alarms.reschedule(applicationContext, Store.get(applicationContext)) }
-        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is PlansScreen)) refresh() }
+        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is YouScreen)) refresh() }
         Updater.schedule(this)
         if (state.setUp) Updater.look(this, opened = true)
     }
 
     override fun onPause() { Updater.watcher = null; super.onPause() }
 
-    override fun onStop() { AutoBackup.save(this, state); super.onStop() }
+    override fun onStop() { AutoBackup.save(this, state); NextWidget.refresh(this); super.onStop() }
 
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
 
@@ -130,10 +132,36 @@ class MainActivity : Activity() {
         when {
             where == "review" -> show(ReviewScreen(this))
             where == "update" -> { Alarms.showUpdate(this, null); show(UpdateScreen(this)) }
-            where.startsWith("session:") -> { val slot = where.removePrefix("session:"); (-1L..1L).firstNotNullOfOrNull { n -> planner.sessionsOn(LocalDate.now().plusDays(n)).firstOrNull { it.slot == slot } }?.let { Sheets.session(this, it) } }
+            where.startsWith("session:") -> near(where.removePrefix("session:"))?.let { Sheets.session(this, it) }
+            where.startsWith("timer:") -> near(where.removePrefix("timer:"))?.let { if (it.status == null) { Focus.start(this, it); show(FocusScreen(this, it.slot)) } }
             where.startsWith("goal:") -> where.removePrefix("goal:").toIntOrNull()?.takeIf { state.goal(it) != null }?.let { show(GoalScreen(this, it)) }
         }
     }
+
+    /** The session with this place, from yesterday up to a week ahead. */
+    private fun near(slot: String) = (-1L..7L).firstNotNullOfOrNull { n -> planner.sessionsOn(planner.today.plusDays(n)).firstOrNull { it.slot == slot } }
+
+    // ---- the look ----
+
+    private var lookNow: Any? = null
+
+    /** Takes the theme, the accent and the text size from the settings. True when something changed. */
+    private fun useLook(): Boolean {
+        val l = state.look
+        val p = lookOf(this, l)
+        val key = Triple(p.dark, p.accent to p.vivid, l.text)
+        if (key == lookNow) return false
+        lookNow = key
+        Colors.use(p)
+        ui.textScale = l.text.scale
+        window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER
+        // Dark signs on a light bar. The signs at the bottom can only change since Android 8.1's theme, and by hand since 8.0.
+        val signs = if (p.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = signs }
+        return true
+    }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (stack.isNotEmpty() && state.look.theme == Theme.PHONE) refresh() }
 
     // ---- moving between screens ----
 
@@ -152,6 +180,7 @@ class MainActivity : Activity() {
 
     /** Draws the current screen again. Keeps the scroll position unless the screen is new. */
     fun refresh(fresh: Boolean = false) {
+        if (useLook()) root.setBackgroundColor(Colors.PAPER)
         val old = if (fresh) null else scroller(page)
         val y = old?.scrollY ?: 0
         val s = stack.last()
@@ -176,10 +205,11 @@ class MainActivity : Activity() {
         for ((icon, label, make) in listOf<Triple<Icon, String, () -> Screen>>(
             Triple(Icon.TODAY, "Today") { TodayScreen(this@MainActivity) }, Triple(Icon.WEEK, "Week") { WeekScreen(this@MainActivity) },
             Triple(Icon.GOALS, "Goals") { GoalsScreen(this@MainActivity) }, Triple(Icon.PLANS, "Plans") { PlansScreen(this@MainActivity) },
+            Triple(Icon.YOU, "You") { YouScreen(this@MainActivity) },
         )) {
             val sel = icon == on
             val mark = FrameLayout(this@MainActivity).apply {
-                if (sel) background = ui.shape(Colors.YELLOW, 10)
+                if (sel) background = ui.shape(Colors.ACCENT, 10)
                 addView(ui.icon(icon, if (sel) Colors.INK else Colors.MUTED), FrameLayout.LayoutParams(ui.dp(24), ui.dp(24), Gravity.CENTER))
             }
             addView(LinearLayout(this@MainActivity).apply {
@@ -198,7 +228,7 @@ class MainActivity : Activity() {
         closeSheet()
         hideKeyboard()
         val dim = FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()); setOnClickListener { closeSheet() } }
-        val card = ui.scroll(content).apply { isFillViewport = false; background = ui.shape(Color.WHITE, 26); clipToOutline = true; isClickable = true }
+        val card = ui.scroll(content).apply { isFillViewport = false; background = ui.shape(Colors.PAPER, 26, if (Colors.palette.dark) Colors.LINE else null, 1); clipToOutline = true; isClickable = true }
         dim.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { topMargin = ui.dp(48); setMargins(ui.dp(8), ui.dp(48), ui.dp(8), ui.dp(8)) })
         sheet = dim
         root.addView(dim)
@@ -222,7 +252,7 @@ class MainActivity : Activity() {
     private fun undo(message: String, before: AppState) {
         undoBar?.let { root.removeView(it) }
         val bar = ui.run {
-            row(text(message, 15f, Weight.SEMI, Color.WHITE).grow(), text("Undo", 15f, Weight.BOLD, Colors.YELLOW).apply { gravity = Gravity.CENTER; minHeight = dp(44); minWidth = dp(56) }.tap("Undo") {
+            row(text(message, 15f, Weight.SEMI, Colors.ON_INK).grow(), text("Undo", 15f, Weight.BOLD, Colors.ACCENT).apply { gravity = Gravity.CENTER; minHeight = dp(44); minWidth = dp(56) }.tap("Undo") {
                 Store.set(this@MainActivity, before); undoBar?.let { root.removeView(it) }; undoBar = null; refresh()
             }).box(Colors.INK, 16).pad(16, 4)
         }
@@ -255,6 +285,8 @@ class MainActivity : Activity() {
         toast("$label copied")
     }
 
+    fun share(text: String) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+
     fun asset(name: String): String = Files.text(this, name)
 
     // ---- files ----
@@ -268,6 +300,8 @@ class MainActivity : Activity() {
     fun pickPlan(of: Int? = null) { newVersionOf = of; pickFile() }
     private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
     fun pickBackup() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP)
+
+    fun pickPicture() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_PICTURE)
 
     /** A folder for the automatic backup. Documents is offered first, because Android refuses some others. */
     fun pickFolder() = start(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"))
@@ -287,6 +321,7 @@ class MainActivity : Activity() {
         when (code) {
             PICK_PLAN -> openPlan(uri, newVersionOf)
             PICK_BACKUP -> background({ readText(uri) }) { r -> r.onSuccess { PlansScreen.restore(this, it) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
+            PICK_PICTURE -> background({ Pictures.load(this, uri) }) { r -> r.onSuccess { (current as? ProfileScreen)?.picture(it) }.onFailure { toast("Couldn’t open this picture.") } }
             PICK_FOLDER -> AutoBackup.use(this, uri) { ok -> if (!isDestroyed) { closeSheet(); refresh(); toast(if (ok) "Backup saved in ${AutoBackup.folderName(this)}" else "Couldn’t save there. Choose another folder.") } }
             SAVE -> background({ val text = toSave.readBytes(); contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) }; toSave.delete() }) { r -> toast(if (r.isSuccess) "Saved" else "Couldn’t save the file.") }
         }
@@ -317,6 +352,9 @@ class MainActivity : Activity() {
         else -> null
     }
 
+    /** Android itself keeps the sound and vibration of each kind of alert. */
+    fun openSounds() = startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+
     fun askForAlerts() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
@@ -340,6 +378,7 @@ class MainActivity : Activity() {
         private const val PICK_BACKUP = 2
         private const val SAVE = 3
         private const val PICK_FOLDER = 4
+        private const val PICK_PICTURE = 5
         private const val TYPED = "typed"
         private const val VERSION_OF = "version-of"
     }

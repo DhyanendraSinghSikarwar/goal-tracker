@@ -28,8 +28,12 @@ object StateJson {
         put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
         put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
         put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
+        put("notes", arr(s.notes) { n -> obj("goal" to n.goalId, "number" to n.number, "title" to n.title, "date" to n.date.toString(), "text" to n.text) })
+        put("profile", obj("name" to s.profile.name, "goal" to s.profile.goal, "date" to s.profile.date?.toString(), "picture" to s.profile.picture))
+        put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name))
         put("settings", s.settings.let { x ->
             obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
+                "quietFrom" to x.quiet?.from, "quietTo" to x.quiet?.to, "weekStart" to x.weekStart.name, "clock24" to x.clock24,
                 "daysOff" to JSONArray(x.daysOff.map { it.toString() }),
                 "fixed" to arr(x.fixed, ::block))
         })
@@ -58,15 +62,22 @@ object StateJson {
         extras = o.list("extras") { Extra(it.getInt("id"), it.getInt("goal"), it.date("date")!!, it.int("at")) },
         events = o.list("events") { Event(it.getInt("id"), it.getString("name"), it.date("date")!!, it.getInt("from"), it.getInt("to")) },
         tests = o.list("tests") { ShortTest(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.optBoolean("done", false)) },
+        notes = o.list("notes") { Note(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.getString("text")) },
         settings = o.optJSONObject("settings")?.let { x ->
             val d = Settings()
             Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),
                 x.list("fixed", ::readBlock),
-                x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true))
+                x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true),
+                x.int("quietFrom")?.let { f -> x.int("quietTo")?.let { Range(f, it) } }, x.str("weekStart")?.let(DayOfWeek::valueOf) ?: d.weekStart, x.optBoolean("clock24", false))
         } ?: Settings(),
+        profile = o.optJSONObject("profile")?.let { Profile(it.optString("name"), it.optString("goal"), it.date("date"), it.str("picture")) } ?: Profile(),
+        look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL)) } ?: Look(),
         setUp = o.optBoolean("setUp", false),
         nextId = o.optInt("nextId", 1),
     )
+
+    /** A look that this version doesn't know is no reason to refuse a save. */
+    private inline fun <reified T : Enum<T>> pick(name: String?, other: T): T = enumValues<T>().firstOrNull { it.name == name } ?: other
 
     private fun spec(s: GoalSpec) = obj(
         "name" to s.name, "kind" to s.kind.name, "total" to s.total, "length" to s.length, "days" to s.days?.let(::days), "perWeek" to s.perWeek, "at" to s.at,

@@ -26,13 +26,17 @@ object Alarms {
     private const val SOON = "before"
     private const val LATER = "after"
     private const val NEW = "versions"
+    private const val TIMER = "timer"
+    private const val QUIET = "quiet"
     private const val MAX = 60
 
     fun createChannels(context: Context) {
         val m = context.getSystemService(NotificationManager::class.java)
         m.createNotificationChannel(NotificationChannel(SOON, "Before a session", NotificationManager.IMPORTANCE_HIGH))
         m.createNotificationChannel(NotificationChannel(LATER, "After a session", NotificationManager.IMPORTANCE_DEFAULT))
+        m.createNotificationChannel(NotificationChannel(TIMER, "Timer", NotificationManager.IMPORTANCE_LOW))
         m.createNotificationChannel(NotificationChannel(NEW, "New versions of the app", NotificationManager.IMPORTANCE_DEFAULT))
+        m.createNotificationChannel(NotificationChannel(QUIET, "In your quiet hours", NotificationManager.IMPORTANCE_LOW))
     }
 
     fun exactAllowed(context: Context): Boolean =
@@ -65,14 +69,17 @@ object Alarms {
         val mark = slot?.let { Store.get(context).marks[it] }
         // Already answered in the app: nothing left to say.
         if (mark != null && !(kind == Alert.Kind.BACKUP && mark.status == Status.MISSED)) return
+        // The timer asks at its own end.
+        if (kind == Alert.Kind.ASK && Focus.current(context)?.slot == slot) return
         val short = intent.getIntExtra("short", 0)
-        val n = builder(context, if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
+        val now = LocalDateTime.now()
+        val n = builder(context, if (Store.get(context).settings.quietAt(now.hour * 60 + now.minute)) QUIET else if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
             .setContentTitle(intent.getStringExtra("title")).setContentText(intent.getStringExtra("text"))
             .setStyle(Notification.BigTextStyle().bigText(intent.getStringExtra("text")))
             .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if ((kind == Alert.Kind.START || kind == Alert.Kind.ASK) && slot != null) "session:$slot" else "today"))
         if (slot != null) when (kind) {
             Alert.Kind.START -> {
-                n.addAction(action("Start", open(context, "session:$slot")))
+                n.addAction(action("Start", open(context, "timer:$slot")))
                 if (short > 0) n.addAction(action("$short min only", answer(context, slot, Status.SHORT)))
                 n.addAction(action("Can’t", answer(context, slot, Status.MISSED)))
             }
@@ -90,6 +97,24 @@ object Alarms {
 
     /** One notification per session: the question afterwards replaces the alert before. */
     private fun tag(key: String) = "session|$key"
+
+    /** Asks about one session now, as at the end of its timer. */
+    fun ask(context: Context, slot: String) {
+        val today = LocalDate.now()
+        val planner = Planner(Store.get(context), today)
+        val s = (0L..1L).firstNotNullOfOrNull { n -> planner.sessionsOn(today.minusDays(n)).firstOrNull { it.slot == slot } } ?: return
+        show(context, Intent().putExtra("key", "ask|$slot").putExtra("kind", Alert.Kind.ASK.name).putExtra("title", Alerts.question(s)).putExtra("text", listOfNotNull(Alerts.label(s), s.title).joinToString(". ")).putExtra("slot", slot))
+    }
+
+    /** The running timer among the notifications and on the lock screen. Null takes it away. */
+    fun showTimer(context: Context, r: Focus.Run?) {
+        val m = context.getSystemService(NotificationManager::class.java)
+        if (r == null) { m.cancel(TIMER, 1); return }
+        m.cancel(tag(r.slot), 1)
+        val n = builder(context, TIMER).setContentTitle(r.name).setAutoCancel(false).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_PROGRESS).setContentIntent(open(context, "timer:${r.slot}"))
+        if (r.paused) n.setContentText("Paused").setShowWhen(false) else n.setContentText("Time left").setShowWhen(true).setWhen(r.end).setUsesChronometer(true).setChronometerCountDown(true)
+        m.notify(TIMER, 1, n.build())
+    }
 
     /** Says that a new version is out. Null takes the message away. */
     fun showUpdate(context: Context, r: Release?) {
@@ -129,7 +154,7 @@ object Alarms {
 
     private fun action(label: String, intent: PendingIntent) = Notification.Action.Builder(null, label, intent).build()
 
-    private fun open(context: Context, where: String): PendingIntent = PendingIntent.getActivity(context, where.hashCode(),
+    fun open(context: Context, where: String): PendingIntent = PendingIntent.getActivity(context, where.hashCode(),
         Intent(context, MainActivity::class.java).putExtra("open", where).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun answer(context: Context, slot: String, status: Status): PendingIntent = PendingIntent.getBroadcast(context, "$slot|$status".hashCode() or 0x40000000,
@@ -138,9 +163,10 @@ object Alarms {
 
 class AlertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == "answer") Alarms.answer(context, intent) else {
-            Alarms.show(context, intent)
-            Alarms.reschedule(context, Store.get(context))
+        when (intent.action) {
+            "answer" -> Alarms.answer(context, intent)
+            "timer" -> Focus.over(context)
+            else -> { Alarms.show(context, intent); Alarms.reschedule(context, Store.get(context)); NextWidget.refresh(context) }
         }
     }
 }
@@ -149,6 +175,8 @@ class AlertReceiver : BroadcastReceiver() {
 class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Alarms.reschedule(context, Store.get(context))
+        Focus.restore(context)
+        NextWidget.refresh(context)
         Updater.schedule(context)
     }
 }

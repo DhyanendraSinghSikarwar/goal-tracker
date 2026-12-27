@@ -1,5 +1,6 @@
 <resources>
     <color name="ink">#17150E</color>
+    <color name="night">#151410</color>
     <color name="yellow">#FFC21A</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/ink</item>

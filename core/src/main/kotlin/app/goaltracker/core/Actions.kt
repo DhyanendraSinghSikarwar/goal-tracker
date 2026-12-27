@@ -141,7 +141,12 @@ object Actions {
             while (!used.add(m.goalId to free)) free++
             if (free == n) m else m.copy(number = free)
         }
-        return after.copy(marks = fixed)
+        // Notes go with their session too. A note whose session left the plan stays at its number, unless that one has its own.
+        val moved = after.notes.map { n ->
+            val g = after.goal(n.goalId)
+            if (n.title == null || g == null || g.gone) n else (g.spec.titles.indexOfFirst { it.equals(n.title, ignoreCase = true) } + 1).let { if (it > 0) n.copy(number = it) else n }
+        }
+        return after.copy(marks = fixed, notes = moved.sortedByDescending { it.title?.equals(after.goal(it.goalId)?.title(it.number), ignoreCase = true) == true }.distinctBy { it.goalId to it.number }.sortedBy { it.date })
     }
 
     fun changes(before: AppState, after: AppState, planId: Int, today: LocalDate): List<PlanChange> {
@@ -183,6 +188,7 @@ object Actions {
     private fun dropGoals(s: AppState, ids: Set<Int>) = s.copy(
         goals = s.goals.filter { it.id !in ids }, marks = s.marks.filterValues { it.goalId !in ids },
         moves = s.moves.filterKeys { it.substringBefore('|').toInt() !in ids }, extras = s.extras.filter { it.goalId !in ids }, tests = s.tests.filter { it.goalId !in ids },
+        notes = s.notes.filter { it.goalId !in ids },
     )
 
     /** "3 a week" without days: spread over the week, on the days with most room. */
@@ -225,6 +231,13 @@ object Actions {
     fun unmark(state: AppState, slot: String): AppState {
         val old = state.marks[slot] ?: return state
         return state.copy(marks = state.marks - slot, tests = state.tests.filterNot { it.goalId == old.goalId && it.number == old.number })
+    }
+
+    /** Writes the note of a session, or takes it away when [text] is blank. */
+    fun note(state: AppState, goalId: Int, number: Int, today: LocalDate, text: String): AppState {
+        val g = state.goal(goalId) ?: return state
+        val rest = state.notes.filterNot { it.goalId == goalId && it.number == number }
+        return state.copy(notes = if (text.isBlank()) rest else rest + Note(goalId, number, g.title(number), today, text.trim()))
     }
 
     /** "I did one more": a session outside the schedule. */

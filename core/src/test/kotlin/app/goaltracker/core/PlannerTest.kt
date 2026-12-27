@@ -446,6 +446,69 @@ class PlannerTest {
         assertFalse(alerts.first { it.title.startsWith("Spanish") }.text.contains("Where"))
     }
 
+    @Test fun `a note goes with its session`() {
+        val plan = FILE.replace("- Needed for: ready to apply", "- Needed for: ready to apply\n### Sessions\n1. Set up\n2. First model\n3. Report")
+        val a = AppState().use(plan, sun3)
+        val id = a.g("Project").id
+        val b = Actions.note(a, id, 2, sun3, " Stopped at the second step ")
+        assertEquals("Stopped at the second step", b.note(id, 2)?.text); assertNull(b.note(id, 1)); assertNull(b.note(id, null))
+        assertEquals(b, StateJson.read(StateJson.write(b)))
+        // The plan puts a session in front: the note follows the name.
+        val c = b.use(plan.replace("1. Set up", "1. Read first\n1. Set up"), sun3, replaces = b.plans.single().id)
+        assertEquals("Stopped at the second step", c.note(id, 3)?.text); assertNull(c.note(id, 2))
+        assertTrue(Actions.note(b, id, 2, sun3, "").notes.isEmpty())
+        assertTrue(Actions.removePlan(b, b.plans.single().id).notes.isEmpty())
+    }
+
+    @Test fun `the week shows hours done and planned, and the goal that is behind`() {
+        val s = missTwo()
+        val p = Planner(s, d(1, 15))
+        val w = p.week(d(1, 11), 1439).associateBy { it.goal.spec.name }
+        assertEquals(3 * 45, w["Spanish"]!!.planned); assertEquals(45, w["Spanish"]!!.done); assertEquals(1, w["Spanish"]!!.doneSessions)
+        assertEquals(5 * 90, w["Practice"]!!.planned); assertEquals(5 * 90, w["Practice"]!!.done)
+        assertNull(w["Project"]) // weekends only, and it is Friday
+        assertEquals("Spanish", p.behind()!!.goal.spec.name)
+        assertNull(Planner(fresh, sun3).behind())
+        // The time of a session that goes on was spent. Before its time is over, a session isn't planned yet.
+        val x = Planner(s, d(1, 18)).sessionsOn(d(1, 18)).first { it.goal.spec.name == "Practice" }
+        assertTrue(Planner(s, d(1, 18)).week(d(1, 18), x.at!!).isEmpty())
+        assertEquals(90, Planner(Actions.mark(s, x, Status.PART), d(1, 18)).week(d(1, 18), x.at!!).single().done)
+    }
+
+    @Test fun `a word finds its sessions`() {
+        val plan = FILE.replace("- Needed for: ready to apply", "- Needed for: ready to apply\n### Sessions\n1. Set up Docker\n2. First model\n3. Docker again")
+        var s = AppState().use(plan, sun3)
+        val id = s.g("Project").id
+        val first = Planner(s, d(1, 9)).sessionsOn(d(1, 9)).first { it.goal.id == id }
+        s = Actions.mark(s, first, Status.DONE)
+        val p = Planner(s, d(1, 10))
+        val f = p.find("docker")
+        assertEquals(listOf(3, 1), f.map { it.number }); assertEquals(listOf(false, true), f.map { it.done })
+        assertEquals(d(1, 9), f.last().date); assertEquals(d(1, 16), f.first().date); assertEquals(3, f.first().session!!.number)
+        assertEquals(1, p.find("PROJECT docker again").size); assertTrue(p.find("nothing like it").isEmpty()); assertTrue(p.find("  ").isEmpty())
+        assertEquals(2, Planner(Actions.note(s, id, 2, sun3, "read about overfitting"), d(1, 10)).find("overfit").single().number)
+    }
+
+    @Test fun `the widget names the next session`() {
+        val s = fresh.copy(setUp = true)
+        assertEquals("Add a plan", Glance.of(AppState(), sun3.atTime(9, 0)).name)
+        assertEquals(Glance("Tomorrow, 7 AM", "Practice 1", "1 h 30", Planner(s, d(1, 5)).sessionsOn(d(1, 5)).first().slot), Glance.of(s, d(1, 4).atTime(23, 0)).copy(name = "Practice 1"))
+        assertEquals("Now, until 8:30 AM", Glance.of(s, d(1, 4).atTime(7, 30)).top)
+        assertEquals("6:15 PM", Glance.of(s, d(1, 4).atTime(8, 30)).top)
+    }
+
+    @Test fun `profile and settings are saved, and older saves get the defaults`() {
+        val a = fresh.copy(profile = Profile("Riya", "Pass the exam", d(6, 1), "abc"), look = Look(Theme.DARK, Accent.BLUE, TextSize.LARGE), settings = fresh.settings.copy(quiet = Range(1320, 420), weekStart = DayOfWeek.SUNDAY, clock24 = true))
+        assertEquals(a, StateJson.read(StateJson.write(a)))
+        val old = org.json.JSONObject(StateJson.write(fresh)).apply { remove("profile"); remove("look"); getJSONObject("settings").apply { listOf("quietFrom", "quietTo", "weekStart", "clock24").forEach(::remove) } }
+        assertEquals(fresh, StateJson.read(old.toString()))
+        assertTrue(a.settings.quietAt(1400)); assertTrue(a.settings.quietAt(0)); assertFalse(a.settings.quietAt(420)); assertFalse(a.settings.quietAt(720)); assertFalse(Settings().quietAt(0))
+        assertEquals(d(1, 3), a.settings.weekOf(d(1, 9))); assertEquals(d(1, 10), a.settings.weekOf(d(1, 10))); assertEquals(d(1, 4), Settings().weekOf(d(1, 10)))
+        try { Words.clock24 = true; assertEquals("18:05", Words.time(1085)); assertEquals("00:00", Words.time(1440)) } finally { Words.clock24 = false }
+        val t = Planner(missTwo(), d(1, 15)).totals()
+        assertEquals(missTwo().marks.values.count { it.status == Status.DONE }, t.sessions); assertEquals(0, t.goals)
+    }
+
     @Test fun `everything survives saving and loading`() {
         var s = missTwo()
         s = Actions.catchUp(s, s.g("Spanish").id, Planner(s, d(1, 15)).catchUp(s.g("Spanish")).first())

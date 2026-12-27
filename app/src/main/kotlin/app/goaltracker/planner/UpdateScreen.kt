@@ -1,6 +1,5 @@
 package app.goaltracker.planner
 
-import android.graphics.Color
 import android.view.View
 import android.widget.LinearLayout
 import app.goaltracker.core.Release
@@ -13,13 +12,13 @@ class UpdateScreen(app: MainActivity) : Screen(app) {
         val r = Updater.pending(app, true)
         val body = column().apply {
             when (step) {
-                is Updater.Step.Loading -> add(column(text("Downloading version ${step.release.name}", 18f, Weight.BOLD), bar(listOf(Colors.INK to step.percent.toFloat()), 100f), text("${step.percent}%", 15f, Weight.SEMI), gap = 10).box(Colors.YELLOW, 20).pad(18, 16))
-                is Updater.Step.NeedsPermission -> add(column(text("One setting first", 18f, Weight.BOLD), text("Android asks once whether Goal Tracker may install its own updates. Turn on “Allow from this source”, come back, and tap Install."), gap = 6).box(Colors.YELLOW, 20).pad(18, 16))
-                is Updater.Step.Asking -> add(column(text("Android asks you now", 18f, Weight.BOLD), text("Tap Update there. Your plans and marks stay."), gap = 6).box(Colors.YELLOW, 20).pad(18, 16))
+                is Updater.Step.Loading -> add(column(text("Downloading version ${step.release.name}", 18f, Weight.BOLD), bar(listOf(Colors.INK to step.percent.toFloat()), 100f), text("${step.percent}%", 15f, Weight.SEMI), gap = 10).box(Colors.ACCENT, 20).pad(18, 16))
+                is Updater.Step.NeedsPermission -> add(column(text("One setting first", 18f, Weight.BOLD), text("Android asks once whether Goal Tracker may install its own updates. Turn on “Allow from this source”, come back, and tap Install."), gap = 6).box(Colors.ACCENT, 20).pad(18, 16))
+                is Updater.Step.Asking -> add(column(text("Android asks you now", 18f, Weight.BOLD), text("Tap Update there. Your plans and marks stay."), gap = 6).box(Colors.ACCENT, 20).pad(18, 16))
                 else -> {
                     if (step is Updater.Step.Failed) add(text(step.message, 16f, Weight.SEMI, Colors.RED).box(Colors.ROSE, 16).pad(16, 14))
-                    if (r != null) add(column(text("Version ${r.name} is ready", 20f, Weight.HEAVY), text(listOfNotNull(r.date?.let { Words.dateYear(it, today) }, size(r)).joinToString(", "), 14f), *lines(r), gap = 6).box(Colors.YELLOW, 20).pad(18, 16), 10)
-                    else if (step === Updater.Step.Latest) add(column(text("You have the newest version", 18f, Weight.BOLD), text("Version ${app.version()}"), gap = 4).box(Colors.YELLOW, 20).pad(18, 16), 10)
+                    if (r != null) add(column(text("Version ${r.name} is ready", 20f, Weight.HEAVY), text(listOfNotNull(r.date?.let { Words.dateYear(it, today) }, size(r)).joinToString(", "), 14f), *lines(r), gap = 6).box(Colors.ACCENT, 20).pad(18, 16), 10)
+                    else if (step === Updater.Step.Latest) add(column(text("You have the newest version", 18f, Weight.BOLD), text("Version ${app.version()}"), gap = 4).box(Colors.ACCENT, 20).pad(18, 16), 10)
                 }
             }
             add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 14)
@@ -51,6 +50,6 @@ class UpdateScreen(app: MainActivity) : Screen(app) {
     private fun lines(r: Release) = ui.run { r.notes.map { text("• $it", 15.5f) }.toTypedArray() }
 
     private fun version(v: Release, tag: String?): LinearLayout = ui.run {
-        column(row(column(text(v.name, 16f, Weight.BOLD), v.date?.let { note(Words.dateYear(it, today)) }).grow(), tag?.let { pill(it, Color.WHITE).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT) } }), *v.notes.map { text("• $it", 14.5f) }.toTypedArray(), gap = 4).box(Colors.PALE, 16).pad(16, 12)
+        column(row(column(text(v.name, 16f, Weight.BOLD), v.date?.let { note(Words.dateYear(it, today)) }).grow(), tag?.let { pill(it, Colors.CARD).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT) } }), *v.notes.map { text("• $it", 14.5f) }.toTypedArray(), gap = 4).box(Colors.PALE, 16).pad(16, 12)
     }
 }

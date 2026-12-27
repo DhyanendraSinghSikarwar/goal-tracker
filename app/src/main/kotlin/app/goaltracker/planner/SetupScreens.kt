@@ -1,6 +1,5 @@
 package app.goaltracker.planner
 
-import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -33,7 +32,7 @@ fun Ui.frame(title: String, sub: String? = null, body: View, foot: View? = null,
     val inner = column(head, body, gap = 14).pad(20, 14)
     return LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.WHITE)
+        setBackgroundColor(Colors.PAPER)
         addView(scroll(inner), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         foot?.let { addView(column(it).pad(20, 12), LinearLayout.LayoutParams(MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)) }
     }
@@ -48,8 +47,8 @@ class StartScreen(app: MainActivity) : Screen(app) {
             option(Icon.PASTE, "Paste the text", "Copy a plan and paste it here") { app.show(PasteScreen(app, "")) },
             option(Icon.PAGE, "Start from the template", "Change it to your own goals and hours") { app.show(PasteScreen(app, app.asset("template.md"))) },
             space(4),
-            note("Claude can write the file for any course or goal."),
-            second("Copy the instructions for Claude") { app.copy("Instructions", Draft.request(app)) },
+            note("Claude or another assistant can write the file for any goal."),
+            second("Let an assistant write it") { Sheets.assistant(app, adding) },
             if (adding) null else space(8),
             if (adding) null else text("I have a backup file", 15f, Weight.BOLD, center = true).pad(8, 12).tap { app.pickBackup() },
             gap = 10,
@@ -57,7 +56,7 @@ class StartScreen(app: MainActivity) : Screen(app) {
     }
 
     private fun option(icon: Icon, name: String, sub: String, action: () -> Unit) = ui.run {
-        val badge = FrameLayout(context).apply { background = shape(Colors.YELLOW, 12); addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)) }
+        val badge = FrameLayout(context).apply { background = shape(Colors.ACCENT, 12); addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)) }
         row(badge, column(text(name, 17f, Weight.BOLD), note(sub)).grow(), gap = 14).box(Colors.PALE, 18).pad(14, 14).tap("$name. $sub", action)
     }
 }
@@ -99,8 +98,10 @@ class Draft(val name: String, val source: SourceKind, val url: String?, val text
         fun github(app: MainActivity, name: String, url: String, text: String): Draft =
             Draft(name, SourceKind.GITHUB, url, text, PlanParser(LocalDate.now()).parse(text), known(app).firstOrNull { it.url == url }?.id)
 
-        fun request(app: MainActivity) = "Write a plan file for the Goal Tracker app from the notes I give you. Follow this guide exactly.\n\n" +
-            app.asset("PLAN_FORMAT.md").replace("See `template.md`, next to this file.", "```\n" + app.asset("template.md") + "```")
+/** The ready prompt for an assistant: the first one makes a schedule, the second one changes it. */
+        fun prompt(app: MainActivity, change: Boolean): String = PROMPT.findAll(app.asset("CREATE_SCHEDULE_PROMPT.md")).map { it.groupValues[1].trim() }.toList()[if (change) 1 else 0]
+
+        private val PROMPT = Regex("````text\n(.*?)````", RegexOption.DOT_MATCHES_ALL)
     }
 }
 
@@ -132,10 +133,10 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
                 val plans = list.filter { it.goals > 0 }
                 add(heading(if (plans.isEmpty()) "No plan files here yet" else "${Words.count(plans.size, "plan file")} found"), 18)
                 if (plans.isEmpty()) {
-                    add(note("${Words.count(list.size + others, "MD file")} in this place, but none lists goals the way the app reads them. Claude can turn one into a plan file: copy the instructions and send them with your file."), 6)
-                    add(second("Copy the instructions for Claude") { app.copy("Instructions", Draft.request(app)) }, 10)
+                    add(note("${Words.count(list.size + others, "MD file")} in this place, but none lists goals the way the app reads them. Claude can turn one into a plan file: copy the prompt and send it with your file."), 6)
+                    add(second("Let an assistant write it") { Sheets.assistant(app, false) }, 10)
                 }
-                for (f in plans) add(row(column(text(f.path.substringAfterLast('/'), 17f, Weight.BOLD), note(listOfNotNull(f.path.substringBeforeLast('/', "").ifEmpty { null }, Words.count(f.goals, "goal")).joinToString(" · "))).grow(), pill("Use", Colors.YELLOW))
+                for (f in plans) add(row(column(text(f.path.substringAfterLast('/'), 17f, Weight.BOLD), note(listOfNotNull(f.path.substringBeforeLast('/', "").ifEmpty { null }, Words.count(f.goals, "goal")).joinToString(" · "))).grow(), pill("Use", Colors.ACCENT))
                     .box(Colors.PALE, 16).pad(14, 12).tap("Use ${f.path}") { use(f) }, 8)
                 if (others > 0) add(note("I looked at the first ${list.size} files. Paste a link to a folder or a file to reach the other $others."), 10)
             }
@@ -198,7 +199,7 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
                 val facts = listOfNotNull(if (g.isHabit) null else g.spec.total?.let { Words.count(it, "session") }, g.spec.length?.let(Words::length), g.spec.days?.let(Words::days), Words.timeOf(g.spec)).joinToString(" · ")
                 val right = when { waiting -> pill("Needs you", Colors.ROSE, Colors.RED); g.isHabit -> note("habit"); else -> column(note("finish").apply { gravity = Gravity.END }, text(f.onSchedule?.let { Words.dateYear(it, today) } ?: "no room", 17f, Weight.BOLD).apply { gravity = Gravity.END }) }
                 right.layoutParams = LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
-                val card = column(row(dot(tone.dot), column(text(g.spec.name, 17f, Weight.BOLD), note(facts)).grow(), right)).box(Color.WHITE, 18, Colors.LINE).pad(14, 14)
+                val card = column(row(dot(tone.dot), column(text(g.spec.name, 17f, Weight.BOLD), note(facts)).grow(), right)).box(Colors.CARD, 18, Colors.LINE).pad(14, 14)
                 val a = draft.answers[raw.key] ?: Answers()
                 fun save(x: Answers) { draft.answers[raw.key] = x }
                 if (Need.SESSIONS in raw.missing) card.add(stepper("How many sessions?", a.total ?: 0, 0..999, show = { if (it == 0) "?" else "$it" }) { n -> save((draft.answers[raw.key] ?: Answers()).copy(total = n.takeIf { it > 0 })); app.refresh() }, 10)
@@ -225,7 +226,7 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
     }
 
     private fun problems(): View? = draft.parsed.problems.takeIf { it.isNotEmpty() }?.let { l ->
-        ui.run { column(text("Lines I couldn’t use", 15f, Weight.BOLD), *l.map { note("Line ${it.line}: ${it.message}") }.toTypedArray(), gap = 4).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 12) }
+        ui.run { column(text("Lines I couldn’t use", 15f, Weight.BOLD), *l.map { note("Line ${it.line}: ${it.message}") }.toTypedArray(), gap = 4).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12) }
     }
 
     private fun changes(): View = ui.run {
@@ -244,7 +245,7 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
                     column(note("finish was").apply { setTextColor(Colors.INK) }, text(c.before?.let { strike(Words.date(it)) } ?: "–", 18f, Weight.BOLD)).grow(),
                     column(note("would be").apply { setTextColor(Colors.INK); gravity = Gravity.END }, text(Words.date(c.after!!), 30f, Weight.HEAVY).apply { gravity = Gravity.END }).grow()) else null,
                 gap = 6,
-            ).box(Colors.YELLOW, 20).pad(16, 14), 10)
+            ).box(Colors.ACCENT, 20).pad(16, 14), 10)
             for ((key, old) in draft.renamed(state)) {
                 val was = state.goal(old)!!.spec.name
                 add(toggle("Go on from $was, with its marks", key !in draft.startOver) { if (it) draft.startOver -= key else draft.startOver += key; app.refresh() }, 8)
@@ -274,9 +275,9 @@ class NoGoalsScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
     override fun build(): View = ui.run {
         frame("No goals found", draft.name, column(
             text("The app looks for goals written like this:"),
-            text("## Goal: Online course\n- Sessions: 30\n- Length: 2 hours\n- Days: Tue, Thu, Sat", 15f, Weight.SEMI, Color.WHITE).box(Colors.INK, 16).pad(16, 14),
-            text("Claude can turn your file into a plan. Copy the instructions, send them to Claude with your file, and upload what comes back."),
-            gap = 14), column(main("Copy the instructions for Claude") { app.copy("Instructions", Draft.request(app)) }, second("Try another file") { app.back() }, gap = 8), app::back)
+            text("## Goal: Online course\n- Sessions: 30\n- Length: 2 hours\n- Days: Tue, Thu, Sat", 15f, Weight.SEMI, Colors.ON_INK).box(Colors.INK, 16).pad(16, 14),
+            text("Claude can turn your file into a plan. Copy the prompt, send them to Claude with your file, and upload what comes back."),
+            gap = 14), column(main("Let an assistant write it") { Sheets.assistant(app, false) }, second("Try another file") { app.back() }, gap = 8), app::back)
     }
 }
 
@@ -292,8 +293,8 @@ class HoursScreen(app: MainActivity, private val first: Boolean) : Screen(app) {
             for ((i, b) in s.fixed.withIndex()) add(setting(b.name, "${Words.days(b.days).replaceFirstChar { it.uppercase() }}\n${Words.time(b.from)} to ${Words.time(b.to)}") { Sheets.block(app, i) }, 8)
             add(second("Add fixed hours, like office or travel") { Sheets.block(app, null) }, 8)
             add(stepper("Free time a day", s.freeMinutes, 0..600, 30, { if (it == 0) "none" else Words.length(it) }) { n -> set { it.copy(freeMinutes = n) } }, 18)
-            add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
-            add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
+            if (first) add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
+            if (first) add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
             add(toggle("Short tests that come back", s.shortTests) { on -> set { it.copy(shortTests = on) } }, 8)
             add(heading("Days off"), 18)
             for (d in s.daysOff.filter { it >= today }.sorted()) add(row(text(Words.dateLong(d)).grow(), pill("Remove") { set { it.copy(daysOff = it.daysOff - d) } }).box(Colors.PALE, 14).pad(16, 4), 8)

@@ -66,7 +66,19 @@ data class Settings(
     val alertMinutes: Int = 10,
     val askAfter: Boolean = true,
     val shortTests: Boolean = true,
-)
+    /** Alerts in these hours come without a sound. */
+    val quiet: Range? = null,
+    val weekStart: DayOfWeek = DayOfWeek.MONDAY,
+    val clock24: Boolean = false,
+) {
+    fun quietAt(minute: Int): Boolean = quiet?.let { if (it.from <= it.to) minute in it.from until it.to else minute >= it.from || minute < it.to } == true
+
+    /** The first day of the week that [date] is in. */
+    fun weekOf(date: LocalDate): LocalDate = date.minusDays(Math.floorMod(date.dayOfWeek.value - weekStart.value, 7).toLong())
+}
+
+/** Who uses the app. All of it is optional and stays on the phone. [picture] is a small JPEG as Base64. */
+data class Profile(val name: String = "", val goal: String = "", val date: LocalDate? = null, val picture: String? = null)
 
 enum class SourceKind { FILE, PASTED, GITHUB, BY_HAND }
 
@@ -136,6 +148,9 @@ data class Extra(val id: Int, val goalId: Int, val date: LocalDate, val at: Int?
 /** A short test on something already done. */
 data class ShortTest(val goalId: Int, val number: Int, val title: String?, val date: LocalDate, val done: Boolean = false)
 
+/** A few words about one session of a goal: where it stopped, or what was hard. */
+data class Note(val goalId: Int, val number: Int, val title: String?, val date: LocalDate, val text: String)
+
 /** Everything the app remembers. It never changes in place: every action returns a new one. */
 data class AppState(
     val plans: List<Plan> = emptyList(),
@@ -145,10 +160,15 @@ data class AppState(
     val extras: List<Extra> = emptyList(),
     val events: List<Event> = emptyList(),
     val tests: List<ShortTest> = emptyList(),
+    val notes: List<Note> = emptyList(),
     val settings: Settings = Settings(),
+    val profile: Profile = Profile(),
+    val look: Look = Look(),
     val setUp: Boolean = false,
     val nextId: Int = 1,
 ) {
+    fun note(goalId: Int, number: Int?): Note? = number?.let { n -> notes.firstOrNull { it.goalId == goalId && it.number == n } }
+
     fun goal(id: Int): Goal? = goals.firstOrNull { it.id == id }
 
     /** Session numbers that are done, from the plan and from marks. */

@@ -1,6 +1,5 @@
 package app.goaltracker.planner
 
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -15,6 +14,7 @@ import app.goaltracker.core.Field
 import app.goaltracker.core.FixedBlock
 import app.goaltracker.core.Goal
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Range
 import app.goaltracker.core.Release
 import app.goaltracker.core.Session
 import app.goaltracker.core.Shift
@@ -32,7 +32,7 @@ object Sheets {
     private fun Ui.effect(app: MainActivity, after: AppState): View {
         val shifts = app.planner.shiftsTo(Planner(after, app.today()))
         if (shifts.isEmpty()) return text("No finish date moves.", 15.5f, Weight.SEMI).box(Colors.PALE, 16).pad(16, 12)
-        return column(*shifts.sortedBy { it.isMilestone }.map { effectRow(it, app.today()) }.toTypedArray(), gap = 10).box(Colors.YELLOW, 18).pad(16, 12)
+        return column(*shifts.sortedBy { it.isMilestone }.map { effectRow(it, app.today()) }.toTypedArray(), gap = 10).box(Colors.ACCENT, 18).pad(16, 12)
     }
 
     private fun Ui.effectRow(s: Shift, today: LocalDate): View = row(
@@ -66,30 +66,32 @@ object Sheets {
 
     private fun Ui.source(app: MainActivity, x: Source): View {
         val url = x.url
-        val r = row(icon(if (url == null) Icon.PAGE else Icon.LINK, Colors.INK, 20), text(x.name, 15f, Weight.SEMI).grow(), gap = 12).box(Color.WHITE, 14, Colors.LINE).pad(14, 11)
+        val r = row(icon(if (url == null) Icon.PAGE else Icon.LINK, Colors.INK, 20), text(x.name, 15f, Weight.SEMI).grow(), gap = 12).box(Colors.CARD, 14, Colors.LINE).pad(14, 11)
         return if (url == null) r else r.tap("Open ${x.name}") { app.openWeb(url) }
     }
 
     private const val FEW = 4
 
-    fun session(app: MainActivity, s: Session, all: Boolean = false) {
+    fun session(app: MainActivity, s: Session, all: Boolean = false, ended: Boolean = false) {
         val today = app.today()
         if (s.status != null) return marked(app, s)
         open(app) {
             val name = Alerts.label(s)
             val time = s.at?.let { "${Words.time(it)} to ${Words.time(it + s.length)}" } ?: "no time free"
             // The question comes when the time is over. Before that, the session is what this is about.
-            val over = s.date < today || s.date == today && s.end?.let { it <= app.nowMinutes() } == true
+            val over = ended || s.date < today || s.date == today && s.end?.let { it <= app.nowMinutes() } == true
             val head = column(title(if (over) Alerts.question(s) else name), text(listOfNotNull(if (over && !s.goal.isHabit) name else null, s.title, if (s.continued) "Goes on from last time" else null, "${Words.dateLong(s.date)}, $time").joinToString("\n"), 15.5f, color = Colors.MUTED), gap = 4)
             val c = column(head)
-            sources(app, s.goal.spec.sourcesOf(s.number), all) { session(app, s, true) }?.let { c.add(it, 14) }
+            sources(app, s.goal.spec.sourcesOf(s.number), all) { session(app, s, true, ended) }?.let { c.add(it, 14) }
+            noteRow(app, s.goal, s.number)?.let { c.add(it, 14) }
+            if (s.date == today && !over) c.add(big(Icon.SHORT, if (Focus.current(app)?.slot == s.slot) "Open the timer" else "Start the timer", "${Words.length(s.length)}, then it asks if you finished", Colors.ACCENT, Colors.INK) { Focus.start(app, s); app.show(FocusScreen(app, s.slot)) }, 14)
             if (s.date <= today) {
                 val tone = Colors.of(s.goal, app.state.goals)
                 c.add(big(Icon.YES, if (s.goal.isHabit) "Done" else if (over) "Yes, completed" else "Completed", null, tone.fill, tone.text) { done(app, s) }, 16)
                 if (!s.goal.isHabit) c.add(big(Icon.PART, if (over) "No, continue next time" else "Continue next time", goesOn(app, Actions.mark(app.state, s, Status.PART), s), Colors.CREAM, Colors.INK) { part(app, s) }, 10)
                 val after = Actions.mark(app.state, s, Status.MISSED)
                 val shift = app.planner.shiftsTo(Planner(after, today)).firstOrNull { it.name == s.goal.spec.name }
-                c.add(big(Icon.NO, "Missed", if (s.goal.isHabit) null else shift?.let { "${s.goal.spec.name} finishes ${Words.shift(it.days)}" } ?: "The finish date is worked out again", Colors.ROSE, Color.parseColor("#8D1C0C")) { missed(app, s) }, 10)
+                c.add(big(Icon.NO, "Missed", if (s.goal.isHabit) null else shift?.let { "${s.goal.spec.name} finishes ${Words.shift(it.days)}" } ?: "The finish date is worked out again", Colors.ROSE, Colors.ON_ROSE) { missed(app, s) }, 10)
                 s.goal.spec.backup?.let { b -> c.add(big(Icon.SHORT, "Short version", "${b.text}. The full one stays to be done", Colors.PALE, Colors.INK) { app.change("Short version done") { Actions.mark(it, s, Status.SHORT) } }, 10) }
             }
             c.add(big(Icon.MOVE, "Move it", "Pick another day or time", Colors.PALE, Colors.INK) { move(app, s) }, 10)
@@ -100,6 +102,45 @@ object Sheets {
 
     private fun Ui.big(icon: Icon, label: String, sub: String?, fill: Int, ink: Int, action: () -> Unit) =
         row(icon(icon, ink, 26, 3f), column(text(label, 18f, Weight.BOLD, ink), sub?.let { text(it, 14f, color = ink) }).grow(), gap = 14).box(fill, 18).pad(18, 14).tap(listOfNotNull(label, sub).joinToString(". "), action)
+
+    /** The note of a session, or an offer to write one. */
+    private fun Ui.noteRow(app: MainActivity, g: Goal, number: Int?): View? {
+        if (number == null || g.isHabit) return null
+        val n = app.state.note(g.id, number)
+        return row(icon(Icon.PASTE, Colors.INK, 20), text(n?.text ?: "Add a note", 15f, if (n == null) Weight.SEMI else Weight.REGULAR).grow(), gap = 12).box(if (n == null) Colors.CARD else Colors.CREAM, 14, Colors.LINE).pad(14, 11)
+            .tap(if (n == null) "Add a note" else "Change the note: ${n.text}") { note(app, g, number, "Your note") }
+    }
+
+    private fun note(app: MainActivity, g: Goal, number: Int, title: String) = open(app) {
+        val old = app.state.note(g.id, number)
+        val box = field("Where you stopped, or what was hard", old?.text ?: "", 3)
+        column(title(title), note("${g.spec.name} $number${g.title(number)?.let { ". $it" } ?: ""}. You see it the next time."), box.top(12),
+            main("Save") { app.change(if (box.text.isBlank() && old == null) null else "Note saved") { Actions.note(it, g.id, number, app.today(), box.text.toString()) } }.top(14),
+            second(if (old == null) "No note" else "Cancel") { app.closeSheet() }.top(8), gap = 4)
+    }
+
+    /** The prompt that makes or changes a schedule, to give to Claude or another assistant. */
+    fun assistant(app: MainActivity, canChange: Boolean) {
+        var change = false
+        fun draw(): Unit = open(app) {
+            column(title("Let an assistant write it"),
+                text(if (change) "Copy the prompt into a chat, paste your present file and say what to add or change. Then load the answer with “Upload a new version”. Your marks stay." else "Copy the prompt into a chat with Claude or another assistant. It asks about your goals and hours, and writes the file. Then load it here."),
+                if (canChange) choice(listOf(false to "New schedule", true to "Change mine"), change) { change = it; draw() }.top(10) else null,
+                main("Copy the prompt") { app.copy("Prompt", Draft.prompt(app, change)); app.closeSheet() }.top(12), second("Send it to another app") { app.share(Draft.prompt(app, change)); app.closeSheet() }, second("Close") { app.closeSheet() }, gap = 8)
+        }
+        draw()
+    }
+
+    fun quiet(app: MainActivity) {
+        var r = app.state.settings.quiet ?: Range(22 * 60, 7 * 60)
+        fun draw(): Unit = open(app) {
+            column(title("Quiet hours"), text("Alerts still come in these hours, but without a sound."),
+                setting("From", Words.time(r.from)) { pickTime(r.from) { if (it != r.to) r = r.copy(from = it); draw() } }.top(12), setting("To", Words.time(r.to)) { pickTime(r.to) { if (it != r.from) r = r.copy(to = it); draw() } },
+                main("Save") { app.change("Quiet hours set") { it.copy(settings = it.settings.copy(quiet = r)) } }.top(12),
+                if (app.state.settings.quiet != null) second("Turn them off") { app.change("Quiet hours are off") { it.copy(settings = it.settings.copy(quiet = null)) } } else null, second("Cancel") { app.closeSheet() }, gap = 8)
+        }
+        draw()
+    }
 
     /** The automatic backup: what it does, where it goes, and how to stop it. */
     fun backups(app: MainActivity) = open(app) {
@@ -112,10 +153,14 @@ object Sheets {
 
     private fun marked(app: MainActivity, s: Session) = open(app) {
         val said = when (s.status) { Status.DONE -> "Done"; Status.SHORT -> "Short version done"; Status.PART -> "Not finished"; else -> "Missed" }
-        column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), if (s.status == Status.PART) text(goesOn(app, app.state, s, false), 15.5f) else null, main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)
+        column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), if (s.status == Status.PART) text(goesOn(app, app.state, s, false), 15.5f) else null, noteRow(app, s.goal, s.number)?.top(6), main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)
     }
 
+    /** A timer that still runs for a session with an answer is over. */
+    private fun answered(app: MainActivity, s: Session) { if (Focus.current(app)?.slot == s.slot) Focus.stop(app) }
+
     fun done(app: MainActivity, s: Session) {
+        answered(app, s)
         app.change("${Alerts.label(s)} done") { Actions.mark(it, s, Status.DONE) }
         val mark = app.state.marks[s.slot] ?: return
         if (app.state.settings.shortTests && mark.number != null) recall(app, s.slot)
@@ -135,12 +180,15 @@ object Sheets {
     }
 
     fun part(app: MainActivity, s: Session) {
+        answered(app, s)
         val after = Planner(Actions.mark(app.state, s, Status.PART), app.today())
         val end = after.state.goal(s.goal.id)?.let { after.forecast(it).onSchedule }
         app.change(end?.let { "You go on with it next time. New finish date: ${Words.dateYear(it, app.today())}" } ?: "You go on with it next time") { Actions.mark(it, s, Status.PART) }
+        app.state.marks[s.slot]?.number?.let { note(app, s.goal, it, "Where did you stop?") }
     }
 
     fun missed(app: MainActivity, s: Session) {
+        answered(app, s)
         app.change("Marked as missed") { Actions.mark(it, s, Status.MISSED) }
         val g = app.state.goal(s.goal.id) ?: return
         if (!g.isHabit && app.planner.forecast(g).let { it.daysLateOnSchedule > 0 || it.neverAtPace }) app.show(GoalScreen(app, g.id))
@@ -162,7 +210,7 @@ object Sheets {
         val c = column(title("Did you finish these?"), gap = 4)
         for (s in list.take(20)) {
             fun set(st: Status) { Store.update(app) { Actions.mark(it, s, st) }; app.refresh(); if (app.planner.waiting(app.nowMinutes()).isEmpty()) app.closeSheet() else unmarked(app) }
-            val pills = listOfNotNull(pill(if (s.goal.isHabit) "Yes" else "Yes, completed", Colors.INK, Color.WHITE) { set(Status.DONE) }, if (s.goal.isHabit) null else pill("Continue next time", Color.WHITE) { set(Status.PART) }, pill("Missed", Color.WHITE) { set(Status.MISSED) })
+            val pills = listOfNotNull(pill(if (s.goal.isHabit) "Yes" else "Yes, completed", Colors.INK, Colors.ON_INK) { set(Status.DONE) }, if (s.goal.isHabit) null else pill("Continue next time", Colors.CARD) { set(Status.PART) }, pill("Missed", Colors.CARD) { set(Status.MISSED) })
             c.add(column(text(s.goal.spec.name, 16f, Weight.BOLD), note("${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}${s.at?.let { ", ${Words.time(it)}" } ?: ""}"), Flow(app, 6, 6).apply { pills.forEach(::addView) }.top(6)).box(Colors.PALE, 16).pad(14, 10), 8)
         }
         c.add(second("Close") { app.closeSheet() }, 14)
@@ -211,7 +259,7 @@ object Sheets {
         var n = 1
         fun draw(): Unit = open(app) {
             val c = column(title("Extra sessions"), text("How many more sessions does ${g.spec.name} have now?"), gap = 4)
-            if (goal == null && goals.size > 1) for (x in goals) c.add(row(dot(Colors.of(x, app.state.goals).dot), text(x.spec.name, 16f, Weight.BOLD).grow()).box(if (x.id == g.id) Colors.CREAM else Color.WHITE, 14, if (x.id == g.id) Colors.INK else Colors.LINE).pad(14, 12).tap(x.spec.name) { g = x; draw() }.apply { isSelected = x.id == g.id }, if (x == goals.first()) 12 else 6)
+            if (goal == null && goals.size > 1) for (x in goals) c.add(row(dot(Colors.of(x, app.state.goals).dot), text(x.spec.name, 16f, Weight.BOLD).grow()).box(if (x.id == g.id) Colors.CREAM else Colors.CARD, 14, if (x.id == g.id) Colors.INK else Colors.LINE).pad(14, 12).tap(x.spec.name) { g = x; draw() }.apply { isSelected = x.id == g.id }, if (x == goals.first()) 12 else 6)
             c.add(stepper("Extra", n, -99..99, show = { if (it > 0) "+$it" else "$it" }) { n = it; draw() }, 12)
             c.add(effect(app, Actions.addSessions(app.state, g.id, n)), 12)
             c.add(main("Save") { app.change(if (n == 0) null else "${g.spec.name} has ${Words.count(kotlin.math.abs(n), if (n > 0) "more session" else "fewer session")}") { Actions.addSessions(it, g.id, n) } }, 14)
