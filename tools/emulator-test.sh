@@ -81,7 +81,18 @@ for t in Week Goals Plans; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
 tap "github.com/name/repo"; adb shell input text "github.com/octocat/Spoon-Knife"; sleep 1
-tap "Find plans"; wait_for "1 MD file in this place"; shot 8-github
+# The emulator's own network sometimes drops for a while. The app then says so, and a person would tap again.
+for i in 1 2 3 4 5; do
+  tap "Find plans"; sleep 8
+  if screen | grep -qF "reach GitHub"; then
+    echo "The app couldn't reach GitHub, try $i. Can the emulator itself?"
+    adb shell ping -c 1 -W 5 api.github.com 2>&1 | head -2 || true
+    adb shell dumpsys connectivity 2>/dev/null | grep -m 2 -oE 'NetworkAgentInfo.{0,60}|VALIDATED' || true
+    if [ "$i" = 3 ]; then adb shell svc wifi disable || true; sleep 3; adb shell svc wifi enable || true; fi
+    sleep 12
+  else break; fi
+done
+wait_for "1 MD file in this place"; shot 8-github
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
 echo "All good."
