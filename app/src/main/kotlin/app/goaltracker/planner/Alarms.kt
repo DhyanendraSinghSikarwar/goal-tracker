@@ -157,7 +157,7 @@ object Alarms {
 
     private fun action(label: String, intent: PendingIntent) = Notification.Action.Builder(null, label, intent).build()
 
-    private fun open(context: Context, where: String): PendingIntent = PendingIntent.getActivity(context, where.hashCode(),
+    fun open(context: Context, where: String): PendingIntent = PendingIntent.getActivity(context, where.hashCode(),
         Intent(context, MainActivity::class.java).putExtra("open", where).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun answer(context: Context, slot: String, status: Status): PendingIntent = PendingIntent.getBroadcast(context, "$slot|$status".hashCode() or 0x40000000,
@@ -169,7 +169,7 @@ class AlertReceiver : BroadcastReceiver() {
         when (intent.action) {
             "answer" -> Alarms.answer(context, intent)
             "timer" -> Focus.over(context)
-            else -> { Alarms.show(context, intent); Alarms.reschedule(context, Store.get(context)) }
+            else -> { Alarms.show(context, intent); Alarms.reschedule(context, Store.get(context)); NextWidget.refresh(context) }
         }
     }
 }
@@ -179,6 +179,7 @@ class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Alarms.reschedule(context, Store.get(context))
         Focus.restore(context)
+        NextWidget.refresh(context)
         Updater.schedule(context)
     }
 }

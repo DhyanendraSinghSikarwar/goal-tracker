@@ -2,6 +2,9 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.7 (28 Dec 2026)
+- A home screen widget with your next session, in the colours you chose
+
 ## 1.4.6 (28 Dec 2026)
 - Your week: hours done and planned for each goal, and which goal is behind
 - Find any session by a word in its name or note
