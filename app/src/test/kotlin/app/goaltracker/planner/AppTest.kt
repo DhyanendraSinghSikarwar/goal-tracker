@@ -323,7 +323,7 @@ class AppTest {
         box.setText("introduce"); idle(); expect("Spanish classes 1"); expect("Done, "); shot("68-find")
         box.setText("math"); idle(); expect("These are the first 40"); layout(); box.setText("zebra"); idle(); expect("No session has these words")
         box.setText("garden 9"); idle(); all().first { it.contentDescription?.startsWith("Garden project 9,") == true }.performClick(); idle(); assertTrue(app.sheetOpen); app.closeSheet()
-        app.show(ReviewScreen(app)); idle(); expect("Your week"); expect("is behind most"); shot("69-week"); tap("Week before"); expect(" of "); expect("planned"); shot("70-week-before")
+        app.show(ReviewScreen(app)); idle(); expect("Your week"); expect("is behind most"); shot("69-week"); tap("Week before"); expect(" of "); expect("planned"); expect("Week after"); shot("70-week-before")
         Store.update(context) { it.copy(look = Look(Theme.DARK, Accent.GREEN)) }; app.back(); idle(); app.show(ReviewScreen(app)); idle(); shot("70b-week-dark")
     }
 
@@ -339,7 +339,7 @@ class AppTest {
         expect("Riya"); shot("74-you"); val before = app.state
         Store.forget(); assertEquals(before, Store.get(context))
         val t = app.planner.totals(); assertTrue(t.sessions > 10 && t.minutes > 600); expect("${t.minutes / 60}")
-        tap("About, Version "); expect("no tracking"); shot("75-about"); tap("Code and versions, On GitHub"); assertTrue(shadowOf(app).nextStartedActivity.data.toString().startsWith("https://github.com/"))
+        tap("About, Version ${app.version()}"); expect("no tracking"); shot("75-about"); tap("Code and versions, On GitHub"); assertTrue(shadowOf(app).nextStartedActivity.data.toString().startsWith("https://github.com/"))
     }
 
     /** The colour in the corner of a picture, which is the page itself. */
