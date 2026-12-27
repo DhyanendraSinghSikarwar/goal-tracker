@@ -23,6 +23,7 @@ import app.goaltracker.core.StateJson
 import app.goaltracker.core.Status
 import app.goaltracker.core.TextSize
 import app.goaltracker.core.Theme
+import app.goaltracker.core.Updates
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Duration
@@ -339,7 +340,10 @@ class AppTest {
         expect("Riya"); shot("74-you"); val before = app.state
         Store.forget(); assertEquals(before, Store.get(context))
         val t = app.planner.totals(); assertTrue(t.sessions > 10 && t.minutes > 600); expect("${t.minutes / 60}")
-        tap("About, Version ${app.version()}"); expect("no tracking"); shot("75-about"); tap("Code and versions, On GitHub"); assertTrue(shadowOf(app).nextStartedActivity.data.toString().startsWith("https://github.com/"))
+        tap("About, Version ${app.version()}"); expect("no tracking"); shot("75-about"); 
+        // The debug build reads its updates from the computer, so it has no repo to show.
+        if (Updates.repo(Files.text(context, "updates.txt")) == null) assertFalse(sees("On GitHub"))
+        else { tap("Code and versions, On GitHub"); assertTrue(shadowOf(app).nextStartedActivity.data.toString().startsWith("https://github.com/")) }
     }
 
     /** The colour in the corner of a picture, which is the page itself. */

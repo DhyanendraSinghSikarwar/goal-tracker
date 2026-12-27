@@ -57,6 +57,8 @@ android {
     sourceSets["test"].resources.srcDir("src/test/resources")
 
     testOptions.unitTests.isIncludeAndroidResources = true
+    // A failed test says in the log what was on the screen.
+    testOptions.unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     lint {
         abortOnError = true
         textReport = true // so that a run's log shows every finding, not only the first
