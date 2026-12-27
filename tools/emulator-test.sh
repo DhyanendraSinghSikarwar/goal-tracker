@@ -17,10 +17,10 @@ tap() { # taps the middle of the last thing with this text or description
   wait_for "$1"
   local at; at=$(screen | python3 -c '
 import re,sys,html
-want=sys.argv[1]; hit=None
+want=sys.argv[1].lower(); hit=None
 for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
     a={k:html.unescape(v) for k,v in re.findall(r"([\w-]+)=\"([^\"]*)\"", n)}
-    if a.get("text")==want or a.get("content-desc")==want: hit=a["bounds"]
+    if want in (a.get("text","").lower(), a.get("content-desc","").lower()): hit=a["bounds"]
 l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1")
   adb shell input tap $at; sleep 1
 }
@@ -42,6 +42,9 @@ PLAN="## Goal: Reading
 - Sleep: 3 AM to 3:30 AM
 - Free time: 1 hour"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity" -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'$PLAN'"
+wait_for "Read this plan"
+# Android makes the screen anew when the text size changes. The plan must still be there.
+adb shell settings put system font_scale 1.15; sleep 4
 tap "Read this plan"; wait_for "Check your goals"; shot 1-check
 tap "Looks right"; wait_for "Your fixed hours"; shot 2-hours
 tap "Build my day"; sleep 2

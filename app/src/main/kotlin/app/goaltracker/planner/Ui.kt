@@ -14,9 +14,11 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.text.Editable
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextWatcher
 import android.text.style.StrikethroughSpan
 import android.view.Gravity
 import android.view.View
@@ -159,11 +161,17 @@ class Ui(val context: Context) {
 
     // ---- inputs ----
 
-    fun field(hint: String, value: String = "", lines: Int = 1, type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) = EditText(context).apply {
+    fun field(hint: String, value: String = "", lines: Int = 1, type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, typed: (String) -> Unit = {}) = EditText(context).apply {
         setText(value); this.hint = hint; textSize = 16f; typeface = font(Weight.REGULAR); setTextColor(Colors.INK); setHintTextColor(Colors.MUTED)
         box(Color.WHITE, 14, Colors.INK); pad(16, 13)
         inputType = if (lines > 1) type or InputType.TYPE_TEXT_FLAG_MULTI_LINE else type
         if (lines > 1) { minLines = lines; gravity = Gravity.TOP } else isSingleLine = true
+        // Kept as it is typed, because the screen is drawn again when the person returns from another app.
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable) = typed(s.toString())
+        })
     }
 
     fun stepper(name: String, start: Int, range: IntRange, step: Int = 1, show: (Int) -> String = { "$it" }, change: (Int) -> Unit): View {

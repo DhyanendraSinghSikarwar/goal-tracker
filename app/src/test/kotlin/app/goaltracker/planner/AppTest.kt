@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -340,6 +341,38 @@ class AppTest {
     @Test fun `text shared from another app opens as a plan`() {
         Store.set(context, stateWith()); launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "## Goal: Chess"))
         expect("Paste a plan"); assertEquals("## Goal: Chess", all().filterIsInstance<EditText>().single().text.toString())
+    }
+
+    private fun box() = all().filterIsInstance<EditText>().single()
+
+    @Test fun `a plan being typed stays when the screen is made anew or the person looks at another app`() {
+        launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "## Goal: Chess"))
+        box().setText(plan)
+        control.pause().resume(); idle(); assertEquals(plan, box().text.toString())
+        control.recreate(); idle(); expect("Paste a plan"); assertEquals(plan, box().text.toString())
+        tap("Read this plan"); control.recreate(); idle(); expect("Check your goals")
+        tap("Back"); expect("Paste a plan"); tap("Back"); expect("No plan yet")
+    }
+
+    @Test fun `a plan being typed comes back after Android closed the app`() {
+        launch(); tap("Paste the text. Copy a plan and paste it here"); box().setText(plan)
+        val saved = Bundle(); control.pause().stop().saveInstanceState(saved).destroy(); Store.forget()
+        control = Robolectric.buildActivity(MainActivity::class.java).setup(saved); idle()
+        assertEquals(plan, box().text.toString())
+    }
+
+    @Test fun `going back during the first set-up doesn't add the plan twice`() {
+        launch(); tap("Paste the text. Copy a plan and paste it here"); box().setText(plan); tap("Read this plan"); tap("Looks right")
+        tap("Back"); expect("Check your goals"); tap("Looks right"); assertEquals(1, app.state.plans.size); assertEquals(4, app.state.goals.size)
+        tap("Back"); tap("Back"); tap("Read this plan"); expect("Check your goals"); tap("Looks right"); assertEquals(1, app.state.plans.size)
+        val saved = Bundle(); control.pause().stop().saveInstanceState(saved).destroy(); Store.forget()
+        launch(); expect("Your fixed hours"); tap("Build my day"); expect("Spanish classes 1"); assertEquals(4, app.state.goals.size)
+    }
+
+    @Test fun `a second plan joins the day once`() {
+        Store.set(context, stateWith()); launch(); tap("Plans"); tap("Add a plan"); tap("Paste the text. Copy a plan and paste it here")
+        box().setText("## Goal: Chess\n- Sessions: 5\n- Length: 30 min\n- Days: daily"); tap("Read this plan"); tap("Looks right"); expect("Your fixed hours")
+        tap("Back"); expect("Today"); assertEquals(2, app.state.plans.size); assertEquals(5, app.state.goals.size)
     }
 
     @Test fun `reading is refused anywhere but GitHub`() {

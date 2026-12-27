@@ -5,7 +5,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.goaltracker.core.Actions
@@ -70,33 +69,36 @@ class Draft(val name: String, val source: SourceKind, val url: String?, val text
     fun apply(state: AppState, today: LocalDate): AppState = Actions.usePlan(state, today, name, source, url, parsed, answers, replaces)
 
     companion object {
+        /** Plans in use. One from an unfinished first set-up isn't yet. */
+        private fun known(app: MainActivity) = if (app.state.setUp) app.state.plans else emptyList()
+
         /** A file with the name of an uploaded plan is a new version of it. */
         fun file(app: MainActivity, name: String, text: String): Draft {
-            val old = app.state.plans.firstOrNull { it.source != SourceKind.GITHUB && it.name == name }
+            val old = known(app).firstOrNull { it.source != SourceKind.GITHUB && it.name == name }
             return Draft(name, SourceKind.FILE, null, text, PlanParser(LocalDate.now()).parse(text), old?.id)
         }
 
         fun pasted(app: MainActivity, text: String): Draft {
             val p = PlanParser(LocalDate.now()).parse(text)
             val name = p.title.ifEmpty { p.goals.firstOrNull()?.name ?: "My plan" }
-            val old = app.state.plans.firstOrNull { it.source != SourceKind.GITHUB && it.name == name }
+            val old = known(app).firstOrNull { it.source != SourceKind.GITHUB && it.name == name }
             return Draft(name, SourceKind.PASTED, null, text, p, old?.id)
         }
 
         fun github(app: MainActivity, name: String, url: String, text: String): Draft =
-            Draft(name, SourceKind.GITHUB, url, text, PlanParser(LocalDate.now()).parse(text), app.state.plans.firstOrNull { it.url == url }?.id)
+            Draft(name, SourceKind.GITHUB, url, text, PlanParser(LocalDate.now()).parse(text), known(app).firstOrNull { it.url == url }?.id)
 
         fun request(app: MainActivity) = "Write a plan file for the Goal Tracker app from the notes I give you. Follow this guide exactly.\n\n" +
             app.asset("PLAN_FORMAT.md").replace("See `template.md`, next to this file.", "```\n" + app.asset("template.md") + "```")
     }
 }
 
-class PasteScreen(app: MainActivity, private var text: String) : Screen(app) {
+class PasteScreen(app: MainActivity, var text: String) : Screen(app) {
     override fun build(): View = ui.run {
-        val box = field("# Online course\nSessions: 30\nLength: 2 hours\nDays: Tue, Thu, Sat", text, 14).apply { textSize = 15f }
+        val box = field("# Online course\nSessions: 30\nLength: 2 hours\nDays: Tue, Thu, Sat", text, 14) { text = it }.apply { textSize = 15f }
         frame("Paste a plan", "Change anything you like before you use it.", box, column(
-            main("Read this plan") { text = box.text.toString(); if (text.isBlank()) app.toast("Paste a plan first.") else CheckScreen.open(app, Draft.pasted(app, text)) },
-            second("Save it as a file") { text = box.text.toString(); app.saveFile("my-plan.md", "text/markdown", text) }, gap = 8,
+            main("Read this plan") { if (text.isBlank()) app.toast("Paste a plan first.") else CheckScreen.open(app, Draft.pasted(app, text)) },
+            second("Save it as a file") { app.saveFile("my-plan.md", "text/markdown", text) }, gap = 8,
         ), app::back)
     }
 }
@@ -110,7 +112,7 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
     private var parsed: GitHubLink? = null
 
     override fun build(): View = ui.run {
-        val box = field("github.com/name/repo", link, type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val box = field("github.com/name/repo", link, type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { link = it }
         val list = found
         val body = column(note("Paste the link to a public repo, a folder or one file."), box, gap = 8).apply {
             error?.let { add(text(it, 15f, color = Colors.RED).box(Colors.ROSE, 14).pad(14, 12), 12) }
@@ -128,12 +130,11 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
             }
             add(column(text("Read only", 15f, Weight.BOLD), note("The app needs no login and never changes anything on GitHub. When the plan changes there, tap Refresh to read it again."), gap = 2).box(Colors.PALE, 16).pad(14, 12), 18)
         }
-        frame("Read from GitHub", null, body, main(if (busy) "Reading…" else "Find plans") { if (!busy) find(box) }, app::back)
+        frame("Read from GitHub", null, body, main(if (busy) "Reading…" else "Find plans") { if (!busy) find() }, app::back)
     }
 
-    private fun find(box: EditText) {
-        link = box.text.toString().trim()
-        val l = GitHubLink.parse(link)
+    private fun find() {
+        val l = GitHubLink.parse(link.trim())
         found = null; parsed = l
         if (l == null) { error = "This isn’t a GitHub link. It should look like github.com/name/repo."; app.refresh(); return }
         error = null; busy = true; app.hideKeyboard(); app.refresh()
@@ -160,15 +161,23 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
 class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
     override fun build(): View = if (draft.replaces != null) changes() else fresh()
 
+    /** Before the first day is built, going back and reading the same plan again must not add it twice. */
+    private fun base(): AppState {
+        if (state.setUp) return state
+        val plans = state.plans.filter { it.name != draft.name || it.source != draft.source || it.url != draft.url }
+        return state.copy(plans = plans, goals = state.goals.filter { g -> plans.any { it.id == g.planId } })
+    }
+
     private fun open(): List<Pair<String, Need>> = draft.parsed.goals.flatMap { g ->
         val a = draft.answers[g.key] ?: Answers()
         g.missing.filter { n -> when (n) { Need.SESSIONS -> a.total == null; Need.LENGTH -> a.length == null; Need.DAYS -> a.days.isNullOrEmpty() } }.map { g.name to it }
     }
 
     private fun fresh(): View = ui.run {
-        val after = draft.apply(state, today)
+        val base = base()
+        val after = draft.apply(base, today)
         val p = Planner(after, today)
-        val mine = after.goals.filter { it.planId !in state.plans.map { x -> x.id } }
+        val mine = after.goals.filter { it.planId !in base.plans.map { x -> x.id } }
         val body = column().apply {
             for (g in mine) {
                 val tone = Colors.of(g, after.goals)
@@ -195,7 +204,12 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
         frame("Check your goals", draft.name, body, column(
             main(if (left.isEmpty()) "Looks right" else "Fill in ${Words.count(left.size, "answer")} first") {
                 if (left.isNotEmpty()) app.toast("${left.first().first} still needs ${when (left.first().second) { Need.SESSIONS -> "its number of sessions"; Need.LENGTH -> "a length"; Need.DAYS -> "its days" }}.")
-                else { Store.set(app, draft.apply(state, today)); app.show(HoursScreen(app, true)) }
+                else {
+                    val adding = state.setUp
+                    Store.set(app, draft.apply(base(), today))
+                    if (adding) app.reset(TodayScreen(app)) // the plan is in now, so Back leads to the day
+                    app.show(HoursScreen(app, true))
+                }
             }), app::back)
     }
 

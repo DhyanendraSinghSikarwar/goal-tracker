@@ -23,7 +23,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
   - `Store.kt`: the only place that saves. Every save sets the alarms again
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
-  - `MainActivity.kt`: which screen shows, back, undo, permissions, files
+  - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
 

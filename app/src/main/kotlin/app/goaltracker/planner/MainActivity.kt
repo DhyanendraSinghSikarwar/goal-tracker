@@ -31,7 +31,10 @@ import java.time.LocalTime
 import java.util.concurrent.Executors
 
 /** One screen of the app. [build] is called again after every change, so it must only read the state. */
-abstract class Screen(val app: MainActivity) {
+abstract class Screen(app: MainActivity) {
+    /** Android makes a new activity when, say, the text size changes. The screens move over to it. */
+    var app: MainActivity = app
+        internal set
     val ui: Ui get() = app.ui
     val state: AppState get() = app.state
     val planner: Planner get() = app.planner
@@ -72,9 +75,24 @@ class MainActivity : Activity() {
         page = FrameLayout(this)
         root = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); addView(page) }
         setContentView(root)
-        reset(if (state.setUp) TodayScreen(this) else StartScreen(this))
+        @Suppress("DEPRECATION", "UNCHECKED_CAST") val kept = lastNonConfigurationInstance as? List<Screen>
+        when {
+            kept != null -> { kept.forEach { it.app = this }; stack.addAll(kept); refresh(true) }
+            state.setUp -> reset(TodayScreen(this))
+            else -> { reset(StartScreen(this)); if (state.plans.isNotEmpty()) show(HoursScreen(this, true)) }
+        }
+        // Android closed the app in the background. What was typed comes back.
+        if (kept == null) saved?.getString(TYPED)?.let { show(PasteScreen(this, it)) }
         Store.damaged?.let { toast("Your saved progress couldn’t be read. A copy of it was kept.") }
         if (saved == null) handle(intent)
+    }
+
+    @Deprecated("Deprecated in Java") override fun onRetainNonConfigurationInstance(): Any = stack.toList()
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        // Android refuses to keep much more than this.
+        (current as? PasteScreen)?.text?.takeIf { it.isNotBlank() && it.length < 200_000 }?.let { out.putString(TYPED, it) }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
@@ -205,7 +223,7 @@ class MainActivity : Activity() {
 
     /** Runs slow work away from the screen, then hands over the result. Nothing happens if the screen is gone. */
     fun <T> background(work: () -> T, done: (Result<T>) -> Unit) {
-        worker.execute { val r = runCatching(work); ui2.post { if (!isDestroyed) done(r) } }
+        worker.execute { val r = runCatching(work); ui2.post { if (!isDestroyed || isChangingConfigurations) done(r) } }
     }
 
     fun hideKeyboard() { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0) }
@@ -219,13 +237,14 @@ class MainActivity : Activity() {
 
     // ---- files ----
 
-    private var toSave: String? = null
+    /** Text on its way to a file. It waits on disk, because Android may close the app while a place is chosen. */
+    private val toSave get() = java.io.File(cacheDir, "to-save")
 
     fun pickPlan() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
     fun pickBackup() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP)
 
     fun saveFile(name: String, type: String, text: String) {
-        toSave = text
+        toSave.writeText(text)
         start(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), SAVE)
     }
 
@@ -238,7 +257,7 @@ class MainActivity : Activity() {
         when (code) {
             PICK_PLAN -> openPlan(uri)
             PICK_BACKUP -> background({ readText(uri) }) { r -> r.onSuccess { PlansScreen.restore(this, it) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
-            SAVE -> { val text = toSave ?: return; background({ contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }) { r -> toast(if (r.isSuccess) "Saved" else "Couldn’t save the file.") } }
+            SAVE -> background({ val text = toSave.readBytes(); contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) }; toSave.delete() }) { r -> toast(if (r.isSuccess) "Saved" else "Couldn’t save the file.") }
         }
     }
 
@@ -289,5 +308,6 @@ class MainActivity : Activity() {
         private const val PICK_PLAN = 1
         private const val PICK_BACKUP = 2
         private const val SAVE = 3
+        private const val TYPED = "typed"
     }
 }
