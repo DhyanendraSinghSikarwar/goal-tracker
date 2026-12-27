@@ -374,6 +374,8 @@ class AppTest {
         // They say no, and can still skip it.
         Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)); idle()
         expect("The update wasn’t installed"); shot("44-update-no")
+        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_VERIFICATION_FAILURE")); idle()
+        expect("This phone stopped the update"); expect("Your app stays as it was"); shot("44-update-stopped")
         tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
         // Under You it is still there.
         tap("You"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")

@@ -19,12 +19,14 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 import app.goaltracker.core.Accent
 import app.goaltracker.core.AppState
 import app.goaltracker.core.Palette
@@ -80,6 +82,13 @@ class MainActivity : Activity() {
         page = FrameLayout(this)
         root = FrameLayout(this).apply { setBackgroundColor(Colors.PAPER); addView(page) }
         setContentView(root)
+        // Since Android 15 an app draws under the bars and the keyboard. Before that these are zero.
+        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener { v, i ->
+            val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsets.CONSUMED
+        }
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         @Suppress("DEPRECATION", "UNCHECKED_CAST") val kept = lastNonConfigurationInstance as? List<Screen>
         when {
             kept != null -> { kept.forEach { it.app = this }; stack.addAll(kept); refresh(true) }
@@ -153,7 +162,7 @@ class MainActivity : Activity() {
         lookNow = key
         Colors.use(Palette(dark, accent))
         ui.textScale = l.text.scale
-        window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER
+        @Suppress("DEPRECATION") run { window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER }
         // Dark signs on a light bar. The signs at the bottom can only change since Android 8.1's theme, and by hand since 8.0.
         val signs = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = signs }

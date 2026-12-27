@@ -2,6 +2,10 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.4 (28 Dec 2026)
+- Made for Android 16, so phones have less reason to warn about the app
+- When a phone stops an update, the app says what happened
+
 ## 1.4.3 (28 Dec 2026)
 - Tap any session, on any day: "I can't do this one" sends it to the next session, and the later ones move by one
 - "I need one more session" repeats a class in the next session, and the later ones move by one
