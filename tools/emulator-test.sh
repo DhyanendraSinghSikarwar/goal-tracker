@@ -88,8 +88,13 @@ if adb shell ping -c 1 -W 5 api.github.com 2>/dev/null | head -1 | grep -qF "(12
 fi
 tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
 tap "github.com/name/repo"; adb shell input text "$LINK"; sleep 1
-# The emulator's network can drop for a moment. The app says so, and a person would tap again.
-for _ in 1 2 3; do tap "Find plans"; sleep 8; if screen | grep -qF "reach GitHub"; then echo "The app couldn't reach GitHub."; sleep 10; else break; fi; done
+# The network or GitHub can fail for a moment. The app says so, and a person would tap again.
+for n in 10 20 40 60 0; do
+  tap "Find plans"; sleep 8
+  said=$(screen | grep -oE 'Couldn’t reach GitHub|GitHub answered with an error \([0-9]+\)|GitHub is limiting requests' | head -1 || true)
+  [ -z "$said" ] && break
+  echo "The app said: $said"; sleep "$n"
+done
 wait_for "1 MD file in this place"; shot 8-github
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
