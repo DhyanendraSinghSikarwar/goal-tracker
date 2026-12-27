@@ -12,6 +12,8 @@ data class Slot(
     val part: DayPart,
     val length: Int,
     val extra: Boolean = false,
+    /** How many classes are done in it. */
+    val classes: Int = 1,
 )
 
 /** A session with its place in the day. [at] is null when nothing was free. */

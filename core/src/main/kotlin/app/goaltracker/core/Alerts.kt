@@ -36,12 +36,12 @@ object Alerts {
                 out += Alert(
                     "start|${s.slot}", Alert.Kind.START, start.minusMinutes(set.alertMinutes.toLong()),
                     if (set.alertMinutes == 0) "$name starts now" else "$name starts in ${set.alertMinutes} minutes",
-                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", if (s.continued) "Goes on from last time" else null, s.title, where(s)?.let { "Where: $it" }).joinToString(". "),
+                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", if (s.continued) "Goes on from last time" else if (s.again) "Once more" else null, s.topic, where(s)?.let { "Where: $it" }).joinToString(". "),
                     s.slot, backup?.length,
                 )
                 if (set.askAfter) out += Alert(
                     "ask|${s.slot}", Alert.Kind.ASK, start.plusMinutes(s.length.toLong()), question(s),
-                    listOfNotNull(name, s.title).joinToString(". "), s.slot,
+                    listOfNotNull(name, s.topic).joinToString(". "), s.slot,
                 )
             }
             if (date.dayOfWeek == DayOfWeek.SUNDAY && planner.state.goals.any { it.active }) {
@@ -55,10 +55,10 @@ object Alerts {
     }
 
     /** "Two Sum and 2 more", or null when the plan doesn't say where to practise. */
-    fun where(s: Session): String? = s.goal.spec.sourcesOf(s.number).takeIf { it.isNotEmpty() }?.let { it.first().name + if (it.size > 1) ", and ${it.size - 1} more" else "" }
+    fun where(s: Session): String? = s.sources.takeIf { it.isNotEmpty() }?.let { it.first().name + if (it.size > 1) ", and ${it.size - 1} more" else "" }
 
     /** Asked when the time of a session is over, and again in the app until there is an answer. */
-    fun question(s: Session): String = if (s.goal.isHabit) "Did you do ${s.goal.spec.name}?" else "Did you finish this topic?"
+    fun question(s: Session): String = if (s.goal.isHabit) "Did you do ${s.goal.spec.name}?" else if (s.classes > 1) "Did you finish these topics?" else "Did you finish this topic?"
 
-    fun label(s: Session): String = if (s.number == null) s.goal.spec.name else "${s.goal.spec.name} ${s.number}"
+    fun label(s: Session): String = if (s.number == null) s.goal.spec.name else "${s.goal.spec.name} ${Words.list(s.numbers.distinct().map { it.toString() })}"
 }

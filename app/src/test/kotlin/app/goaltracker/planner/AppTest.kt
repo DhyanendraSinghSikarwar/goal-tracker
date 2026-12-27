@@ -24,6 +24,7 @@ import app.goaltracker.core.Status
 import app.goaltracker.core.TextSize
 import app.goaltracker.core.Theme
 import app.goaltracker.core.Updates
+import app.goaltracker.core.Words
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Duration
@@ -270,65 +271,15 @@ class AppTest {
         control.pause().stop().destroy(); launch(); assertFalse(sees("Keep your progress safe"))
     }
 
-    // ---- timer and notes ----
-
-    /** A plan with one session that is on now, or starts within the day when the test runs near midnight. */
-    private fun nowPlan(): String {
-        val n = minOf(1440 - 31, java.time.LocalTime.now().let { it.hour * 60 + it.minute })
-        return "## Goal: Coding\n- Length: 30 min\n- Days: daily\n- Time: %02d:%02d\n- Practise from: [The list](https://example.org/list)\n### Sessions\n1. Joins\n2. Window functions\n3. Joins again\n## My day\n- Sleep: ${if (n < 720) "10 PM to 10:01 PM" else "3 AM to 3:01 AM"}".format(n / 60, n % 60)
-    }
-
-    @Test fun `the timer runs, pauses, and asks at the end`() {
-        Store.set(context, stateWith(nowPlan())); launch()
-        val s = Planner(app.state, today).sessionsOn(today).single()
-        // The alert's Start button starts it at once.
-        control.newIntent(Intent(context, MainActivity::class.java).putExtra("open", "timer:${s.slot}")); idle()
-        expect("left"); expect("Joins"); expect("The list"); assertTrue(texts().any { Regex("(30:00|29:5\\d)").matches(it) }); shot("A0-timer")
-        val note = shown().single { it.extras.getString("android.title") == "Coding 1" }; assertTrue(note.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
-        fun ends() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.filter { shadowOf(it.operation).savedIntent.action == "timer" }
-        assertEquals(1, ends().size)
-        tap("Pause"); expect("paused"); shot("61-timer-paused"); assertTrue(ends().isEmpty()); assertTrue(Focus.current(context)!!.paused)
-        tap("5 min more"); assertTrue(Focus.current(context)!!.left(0) in 34 * 60_000L..35 * 60_000L); tap("Go on"); assertEquals(1, ends().size)
-        // It goes on when the app is closed, and Today shows it.
-        control.pause().stop().destroy(); launch(); expect("The timer runs"); shot("62-timer-today")
-        // The question of the schedule waits for the timer. At its end the app asks.
-        AlertReceiver().onReceive(context, alert("ask|${s.slot}", "ASK", s.slot)); assertFalse(shown().any { it.actions?.size == 3 })
-        context.getSharedPreferences("focus", 0).edit().putLong("end", System.currentTimeMillis() - 5).commit()
-        AlertReceiver().onReceive(context, Intent(context, AlertReceiver::class.java).setAction("timer"))
-        assertEquals(null, Focus.current(context)); assertEquals("Did you finish this topic?", shown().single().extras.getString("android.title"))
-        // Done before the end.
-        app.refresh(); idle(); Focus.start(context, s); app.show(FocusScreen(app, s.slot)); idle(); Store.update(context) { it.copy(look = Look(Theme.DARK)) }; app.refresh(); idle(); shot("A1-timer-dark"); tap("I’m done"); expect("Did you finish this topic?"); tapAny("Yes, completed")
-        assertEquals(Status.DONE, app.state.marks[s.slot]!!.status); assertEquals(null, Focus.current(context))
-    }
-
-    @Test fun `where you stopped comes back the next time`() {
-        Store.set(context, stateWith(nowPlan())); launch()
-        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); expect("Add a note"); shot("63-session")
-        all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle()
-        expect("Where did you stop?"); all().filterIsInstance<EditText>().single().setText("Left joins are done"); shot("64-note"); tap("Save")
-        assertEquals("Left joins are done", app.state.notes.single().text)
-        app.show(TodayScreen(app, today.plusDays(1))); idle(); expect("Note: Left joins are done"); shot("65-note-next")
-        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); tap("Change the note: Left joins are done")
-        all().filterIsInstance<EditText>().single().setText(""); tap("Save"); assertTrue(app.state.notes.isEmpty())
-        // No note is fine too.
-        Store.set(context, stateWith(nowPlan())); app.reset(TodayScreen(app)); idle()
-        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle(); tap("No note"); assertFalse(app.sheetOpen)
-    }
-
-    // ---- the week and the search ----
-
-    @Test fun `a word finds a session, and the week shows the hours`() {
-        Store.set(context, used()); launch()
-        tap("Goals"); tap("Find a session")
-        val box = all().filterIsInstance<EditText>().single()
-        box.setText("introduce"); idle(); expect("Spanish classes 1"); expect("Done, "); shot("68-find")
-        box.setText("math"); idle(); expect("These are the first 40"); layout(); box.setText("zebra"); idle(); expect("No session has these words")
-        box.setText("garden 9"); idle(); all().first { it.contentDescription?.startsWith("Garden project 9,") == true }.performClick(); idle(); assertTrue(app.sheetOpen); app.closeSheet()
-        app.show(ReviewScreen(app)); idle(); expect("Your week"); expect("is behind most"); shot("69-week"); tap("Week before"); expect(" of "); expect("planned"); expect("Week after"); shot("70-week-before")
-        Store.update(context) { it.copy(look = Look(Theme.DARK, Accent.GREEN)) }; app.back(); idle(); app.show(ReviewScreen(app)); idle(); shot("70b-week-dark")
-    }
-
     // ---- profile and settings ----
+
+    @Test fun `it asks for a name once and greets with it`() {
+        val asks = context.getSharedPreferences("profile", 0)
+        Store.set(context, stateWith()); launch(); expect("What should the app call you?"); shot("70-name-asked"); tap("Add my name")
+        all().filterIsInstance<EditText>().last().setText(" Riya "); shot("70-name"); tap("Save"); expect("Hi Riya, it’s"); assertFalse(sees("What should the app call you?")); shot("70-greeting")
+        control.pause().stop().destroy(); asks.edit().clear().commit(); Store.set(context, stateWith()); launch(); tap("Skip"); assertFalse(sees("What should the app call you?")); assertFalse(sees("Hi "))
+        control.pause().stop().destroy(); launch(); assertFalse(sees("What should the app call you?"))
+    }
 
     @Test fun `a profile is optional, stays in the save and shows what was done`() {
         Store.set(context, used()); launch(); tap("You"); expect("Add your name"); shot("71-you-empty")
@@ -391,6 +342,14 @@ class AppTest {
     private fun serve(list: () -> String) {
         Updater.run = { it() }
         Updater.open = { _, url -> if (url.endsWith("versions.json")) Updater.Answer(-1, list().byteInputStream()) else { assertTrue(url, url.endsWith("/goal-tracker-1.2.0.apk")); Updater.Answer(file.size.toLong(), file.inputStream()) } }
+    }
+
+    @Test fun `a version found while notifications are off is announced once they are on`() {
+        version(1); serve { versions() }
+        val m = shadowOf(context.getSystemService(NotificationManager::class.java)); m.setNotificationsEnabled(false)
+        Store.set(context, stateWith()); launch(); assertTrue(shown().isEmpty()); expect("Version 1.2.0 is ready")
+        m.setNotificationsEnabled(true); context.getSharedPreferences("updates", 0).edit().putLong("last", 0).commit(); Updater.look(app, opened = false); idle()
+        assertEquals(1, shown().size)
     }
 
     @Test fun `the app offers, downloads and hands over an update`() {
@@ -458,9 +417,9 @@ class AppTest {
 
     @Test fun `an assistant gets a prompt for a new schedule or a change`() {
         fun copied() = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-        launch(); tap("Let an assistant write it"); shot("80-assistant"); assertFalse(sees("Change mine")); tap("Copy the prompt")
+        launch(); shot("79-first-start"); tap("Get the prompt to make a schedule. Claude or another assistant asks about your goals and writes the file"); shot("80-assistant"); assertFalse(sees("Change mine")); tap("Copy the prompt")
         assertTrue(copied().startsWith("Help me make a schedule file")); assertTrue("## My day" in copied() && "Practise from" in copied() && "````" !in copied())
-        Store.set(context, stateWith()); app.reset(StartScreen(app)); idle(); tap("Let an assistant write it"); tap("Change mine"); shot("81-assistant-change"); tap("Send it to another app")
+        Store.set(context, stateWith()); app.reset(StartScreen(app)); idle(); shot("79-add"); tap("Get the prompt to make a schedule. Claude or another assistant asks about your goals and writes the file"); tap("Change mine"); shot("81-assistant-change"); tap("Send it to another app")
         val sent = shadowOf(app).nextStartedActivity.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.getStringExtra(Intent.EXTRA_TEXT)!!; assertTrue(sent.startsWith("Here is my schedule file"))
         // The example in the same file reads without a problem.
         val example = Regex("```markdown\\n(.*?)```", RegexOption.DOT_MATCHES_ALL).find(Files.text(context, "CREATE_SCHEDULE_PROMPT.md"))!!.groupValues[1]
@@ -496,7 +455,7 @@ class AppTest {
         tap("Some of it. Short tests in 3 days and in 17 days")
         assertEquals(2, app.state.tests.size); assertEquals(Status.DONE, app.state.marks.values.single().status)
         openIt(); expect("Marked as: Done"); tap("Take the mark off"); assertTrue(app.state.marks.isEmpty())
-        openIt(); all().first { it.contentDescription?.startsWith("Missed") == true }.performClick(); idle()
+        openIt(); rare("Missed"); tapPart("Missed")
         assertEquals(Status.MISSED, app.state.marks.values.single().status); expect("1 day later")
         app.back(); idle(); expect("Today")
     }
@@ -505,7 +464,7 @@ class AppTest {
         Store.set(context, stateWith()); launch()
         val name = "Spanish classes 1"
         fun openIt(day: String) { val v = all().first { it.contentDescription?.startsWith("$name at") == true }; v.performClick(); idle(); shot(day) }
-        openIt("07b-not-finished"); expect("ontinue next time"); expect("You go on with it on "); expect("1 day later")
+        openIt("07b-not-finished"); rare("ontinue next time"); expect("ontinue next time"); expect("You go on with it on "); expect("1 day later")
         val before = app.state
         all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle()
         assertEquals(Status.PART, app.state.marks.values.single().status); expect("New finish date"); expect("Continues"); shot("07c-goes-on")
@@ -514,17 +473,17 @@ class AppTest {
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); expect("One session wasn’t finished"); expect("0 of 24 done"); shot("07e-goal"); app.back(); idle()
         tap("Week"); expect("Spanish classes, not finished"); tap("Today")
         openIt("07f-take-off"); expect("Marked as: Not finished"); tap("Take the mark off"); assertEquals(before, app.state)
-        openIt("07g-again"); all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle(); tap("Undo"); assertEquals(before, app.state)
+        openIt("07g-again"); rare("ontinue next time."); all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle(); tap("Undo"); assertEquals(before, app.state)
         // A habit has nothing to go on with.
         all().first { it.contentDescription?.startsWith("Gym at") == true || it.contentDescription?.startsWith("Math practice 1 at") == true }.performClick(); idle()
-        val habit = texts().any { it == "Done" }
+        val habit = texts().any { it == "Done" }; rare("ontinue next time.")
         assertEquals(!habit, all().any { it.contentDescription?.contains("ontinue next time.") == true })
     }
 
     @Test fun `extra classes show the days before saving`() {
         Store.set(context, stateWith()); launch()
         tap("Something came up"); shot("13-came-up")
-        tap("Extra classes. A goal got more sessions"); expect("Extra sessions")
+        tap("A course got more classes. They come at its end, and its finish date moves"); expect("Extra sessions")
         tap("More, Extra"); tap("More, Extra"); expect("+3"); expect("3 days later"); shot("14-extra-classes")
         tap("Save"); assertEquals(27, app.state.g("Spanish classes").total); expect("Spanish classes has 3 more sessions")
     }
@@ -538,11 +497,42 @@ class AppTest {
         assertEquals("Doctor", app.state.events.single().name)
     }
 
+    /** Before its time is over, a session keeps the rare choices behind More. */
+    private fun rare(part: String) { if (all().none { it.contentDescription?.contains(part) == true }) tap("More") }
+
+    private fun tapPart(part: String) { val v = all().lastOrNull { it.contentDescription?.contains(part) == true }; assertNotNull("Nothing says “$part”: ${texts()}", v); v!!.performClick(); idle() }
+
+    @Test fun `when the plan changes, one tap says what to do`() {
+        Store.set(context, stateWith()); launch(); val before = app.state
+        val tomorrow = today.plusDays(1)
+        fun spanish(d: LocalDate) = app.planner.sessionsOn(d).firstOrNull { it.goal.spec.name == "Spanish classes" }
+        fun open(d: LocalDate) { Sheets.session(app, spanish(d)!!); idle() }
+        // Before the day comes.
+        open(tomorrow); val n = spanish(tomorrow)!!.number!!; assertFalse(sees("Completed")); shot("17a-plan-changes")
+        tapPart("I can’t do this one. It goes to"); assertEquals(null, spanish(tomorrow)); assertEquals(n, spanish(tomorrow.plusDays(1))!!.number); expect("goes to the next session")
+        tap("Next day"); expect("Spanish classes goes to the next session"); shot("17b-moved-on"); tap("Put it back"); assertEquals(before, app.state)
+        open(tomorrow); tapPart("I need one more session. The same class comes again"); assertEquals(listOf(n, n), listOf(1L, 2L).map { spanish(today.plusDays(it))!!.number }); tap("Next day"); expect("once more"); shot("17c-once-more")
+        open(tomorrow); tapPart("I don’t need the extra session"); assertEquals(before, app.state)
+        open(tomorrow); tapPart("Do two classes in it. Finishes"); tap("Today"); tap("Next day"); expect("Spanish classes $n and ${n + 1}"); shot("17d-two"); open(tomorrow); tapPart("Do only one class in it"); assertEquals(before, app.state)
+        // Two sessions change places.
+        val gym = (1L..6L).map { today.plusDays(it) }.first { d -> spanish(d) != null && app.planner.sessionsOn(d).any { it.goal.spec.name == "Gym" } }
+        open(gym); tap("Swap with another session"); shot("17e-swap"); tapPart("Gym, "); shot("17f-swap-two"); tap("Swap"); expect("changed places"); assertEquals(2, app.state.moves.size); tap("Undo")
+        // A day that has the goal already offers to do both.
+        app.show(TodayScreen(app)); idle()
+    }
+
+    @Test fun `a day later the class is planned again until there is an answer`() {
+        val s = stateWith().let { s -> s.copy(goals = s.goals.map { it.copy(since = today.minusDays(2)) }) }
+        Store.set(context, s); launch(); expect("had no answer yesterday, so it comes again"); expect("If you did it, say yes"); shot("17g-planned-again")
+        val g = app.planner.waiting(app.nowMinutes()).first { it.date < today }.goal
+        assertEquals(1, app.state.openNumbers(app.state.g(g.spec.name)).first())
+    }
+
     @Test fun `moving one session and moving every one`() {
         Store.set(context, stateWith()); launch()
         val s = app.planner.sessionsOn(today).first { it.goal.spec.name == "Spanish classes" }
-        Sheets.session(app, s); idle(); tap("Move it. Pick another day or time"); shot("17-move")
-        tap("Every ${s.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}"); expect("Every "); tap("Save")
+        Sheets.session(app, s); idle(); tap(if (sees("Pick another day or time")) "Pick another day or time" else "More"); if (!sees("Save")) tap("Pick another day or time"); shot("17-move"); app.closeSheet(); idle()
+        Sheets.session(app, s); idle(); tap("More"); shot("17-more"); tap("Move every ${Words.dayLong(s.date.dayOfWeek)}. To another day or time, from now on"); expect("Every "); tap("Save")
         assertTrue(app.state.moves.isEmpty())
     }
 
@@ -559,7 +549,7 @@ class AppTest {
     @Test fun `week, review and plans`() {
         Store.set(context, used()); launch()
         tap("Week"); shot("21-week"); tap("Next week"); tap("Week before"); tap("Week before"); shot("22-last-week")
-        tap("Goals"); tap("Look back at your week"); expect("Your week"); shot("23-review"); app.back(); idle()
+        tap("Goals"); tap("Look back at 2 weeks"); expect("Your last 2 weeks"); shot("23-review"); app.back(); idle()
         tap("Plans"); expect("riya.md"); shot("24-plans")
         tap("Add a plan"); expect("Your other plans stay"); app.back(); idle()
         app.show(GitHubScreen(app)); idle(); shot("25-github"); tap("Find plans"); expect("isn’t a GitHub link"); app.back(); idle()
@@ -718,6 +708,6 @@ class AppTest {
         shot("small-today"); tap("Week"); shot("small-week"); tap("Goals"); shot("small-goals")
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-goal")
         app.show(HoursScreen(app, false)); idle(); shot("small-hours"); app.show(ReviewScreen(app)); idle(); shot("small-review")
-        app.reset(PlansScreen(app)); idle(); shot("small-plans"); app.reset(YouScreen(app)); idle(); shot("small-you"); app.show(ProfileScreen(app)); idle(); shot("small-profile"); app.reset(PlansScreen(app)); idle(); Sheets.extraClasses(app, null); idle(); shot("small-extra")
+        app.reset(PlansScreen(app)); idle(); shot("small-plans"); app.reset(YouScreen(app)); idle(); shot("small-you"); app.show(ProfileScreen(app)); idle(); shot("small-profile"); app.reset(TodayScreen(app)); idle(); Sheets.session(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); shot("small-session"); tap("Swap with another session"); shot("small-swap"); app.closeSheet(); Sheets.session(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); tap("More"); shot("small-more"); app.closeSheet(); idle(); app.reset(PlansScreen(app)); idle(); Sheets.extraClasses(app, null); idle(); shot("small-extra")
     }
 }

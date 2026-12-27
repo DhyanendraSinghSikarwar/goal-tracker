@@ -1,7 +1,5 @@
 package app.goaltracker.planner
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -69,9 +67,6 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(label("Text"), 14)
             add(choice(TextSize.entries.map { it to it.label }, state.look.text) { t -> look { it.copy(text = t) } }, 6)
 
-            val widgets = AppWidgetManager.getInstance(app)
-            if (widgets?.isRequestPinAppWidgetSupported == true) add(setting("Home screen", "Add the next session") { widgets.requestPinAppWidget(ComponentName(app, NextWidget::class.java), null, null) }, 14)
-
             add(heading("Alerts"), 24)
             add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
             add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
@@ -89,6 +84,12 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(setting("About", "Version ${app.version()}") { app.show(AboutScreen(app)) }, 8)
         }
         frame("You", null, body)
+    }
+
+    companion object {
+        private fun prefs(c: Context) = c.getSharedPreferences("profile", Context.MODE_PRIVATE)
+        fun asksName(app: MainActivity) = app.state.profile.name.isEmpty() && !prefs(app).getBoolean("asked", false)
+        fun nameAsked(c: Context) = prefs(c).edit().putBoolean("asked", true).apply()
     }
 
     private fun swatch(a: Accent, action: () -> Unit) = ui.run {

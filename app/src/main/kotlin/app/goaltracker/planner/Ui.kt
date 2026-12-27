@@ -4,7 +4,6 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -32,9 +31,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import app.goaltracker.core.Accent
 import app.goaltracker.core.Goal
-import app.goaltracker.core.Look
 import app.goaltracker.core.Palette
-import app.goaltracker.core.Theme
 import app.goaltracker.core.Tone
 import app.goaltracker.core.Words
 import java.time.DayOfWeek
@@ -73,12 +70,6 @@ object Colors {
 
     /** Goals get a colour by their order in the app, so it never changes. */
     fun of(goal: Goal, all: List<Goal>): Tone = tones[maxOf(0, all.indexOfFirst { it.id == goal.id }) % tones.size]
-}
-
-/** The colours for what the person chose, and for how the phone looks now. The app and the widget share it. */
-fun lookOf(c: Context, l: Look): Palette {
-    val dark = when (l.theme) { Theme.DARK -> true; Theme.LIGHT -> false; Theme.PHONE -> c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
-    return Palette(dark, if (l.accent == Accent.PHONE && Build.VERSION.SDK_INT >= 31) c.getColor(android.R.color.system_accent1_300) and 0xFFFFFF else l.accent.color)
 }
 
 enum class Weight(val file: String) { REGULAR("regular"), SEMI("semibold"), BOLD("bold"), HEAVY("extrabold") }
@@ -253,6 +244,8 @@ class Ui(val context: Context) {
 enum class Icon(val path: String) {
     UPLOAD("M12 16V4M7 9l5-5 5 5M4 20h16"), PASTE("M9 4h6v4H9zM15 6h4v14H5V6h4M9 13h6M9 17h4"), CLOUD("M4 6h16M4 12h10M4 18h7M19 13v7M16 17l3 3 3-3"), PAGE("M6 3h8l4 4v14H6zM14 3v4h4"),
     TODAY("M4 6h16v14H4zM4 10h16M9 3v4M15 3v4"), WEEK("M5 5v14M12 5v14M19 5v14"), GOALS("M4 19l6-7 4 4 6-10"), PLANS("M6 3h8l4 4v14H6zM9 12h6M9 16h6"),
+    CHAT("M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"),
+    SWAP("M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"),
     YES("M4 13l5 5L20 6"), NO("M6 6l12 12M18 6L6 18"), MOVE("M4 12h15M13 6l6 6-6 6"), BACK("M15 5l-7 7 7 7"), NEXT("M9 5l7 7-7 7"), PLUS("M12 5v14M5 12h14"), SHORT("M12 4a8 8 0 1 0 8 8M12 8v4l3 2"), PART("M4 6l8 6-8 6M17 5v14"),
     LINK("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"), YOU("M12 8o4M4 21l2-6h12l2 6")
 }

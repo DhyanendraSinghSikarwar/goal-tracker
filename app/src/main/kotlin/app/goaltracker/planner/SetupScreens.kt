@@ -42,18 +42,20 @@ class StartScreen(app: MainActivity) : Screen(app) {
     override fun build(): View = ui.run {
         val adding = state.setUp
         frame(if (adding) "Add a plan" else "No plan yet", if (adding) "Your other plans stay as they are." else "Add one, and the app builds your day around it.", column(
+            if (adding) null else prompt(adding),
             option(Icon.UPLOAD, "Upload a file", "An MD file from your phone") { app.pickPlan() },
             option(Icon.CLOUD, "Read it from GitHub", "A link to any public repo, no login") { app.show(GitHubScreen(app)) },
             option(Icon.PASTE, "Paste the text", "Copy a plan and paste it here") { app.show(PasteScreen(app, "")) },
+            if (adding) prompt(adding) else null,
             option(Icon.PAGE, "Start from the template", "Change it to your own goals and hours") { app.show(PasteScreen(app, app.asset("template.md"))) },
-            space(4),
-            note("Claude or another assistant can write the file for any goal."),
-            second("Let an assistant write it") { Sheets.assistant(app, adding) },
             if (adding) null else space(8),
             if (adding) null else text("I have a backup file", 15f, Weight.BOLD, center = true).pad(8, 12).tap { app.pickBackup() },
             gap = 10,
         ), back = if (adding) app::back else null)
     }
+
+    /** Without a file yet, this is where to begin. */
+    private fun prompt(adding: Boolean) = option(Icon.CHAT, "Get the prompt to make a schedule", "Claude or another assistant asks about your goals and writes the file") { Sheets.assistant(app, adding) }
 
     private fun option(icon: Icon, name: String, sub: String, action: () -> Unit) = ui.run {
         val badge = FrameLayout(context).apply { background = shape(Colors.ACCENT, 12); addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)) }
@@ -134,7 +136,7 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
                 add(heading(if (plans.isEmpty()) "No plan files here yet" else "${Words.count(plans.size, "plan file")} found"), 18)
                 if (plans.isEmpty()) {
                     add(note("${Words.count(list.size + others, "MD file")} in this place, but none lists goals the way the app reads them. Claude can turn one into a plan file: copy the prompt and send it with your file."), 6)
-                    add(second("Let an assistant write it") { Sheets.assistant(app, false) }, 10)
+                    add(second("Get the prompt to make a schedule") { Sheets.assistant(app, false) }, 10)
                 }
                 for (f in plans) add(row(column(text(f.path.substringAfterLast('/'), 17f, Weight.BOLD), note(listOfNotNull(f.path.substringBeforeLast('/', "").ifEmpty { null }, Words.count(f.goals, "goal")).joinToString(" · "))).grow(), pill("Use", Colors.ACCENT))
                     .box(Colors.PALE, 16).pad(14, 12).tap("Use ${f.path}") { use(f) }, 8)
@@ -277,7 +279,7 @@ class NoGoalsScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
             text("The app looks for goals written like this:"),
             text("## Goal: Online course\n- Sessions: 30\n- Length: 2 hours\n- Days: Tue, Thu, Sat", 15f, Weight.SEMI, Colors.ON_INK).box(Colors.INK, 16).pad(16, 14),
             text("Claude can turn your file into a plan. Copy the prompt, send them to Claude with your file, and upload what comes back."),
-            gap = 14), column(main("Let an assistant write it") { Sheets.assistant(app, false) }, second("Try another file") { app.back() }, gap = 8), app::back)
+            gap = 14), column(main("Get the prompt to make a schedule") { Sheets.assistant(app, false) }, second("Try another file") { app.back() }, gap = 8), app::back)
     }
 }
 

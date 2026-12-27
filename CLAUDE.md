@@ -20,13 +20,13 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `DayLayout.kt`: finds room in a day around sleep, fixed hours and events
   - `Planner.kt`: walks day by day from an `AppState`: sessions, finish dates, real pace, catch-up, advice
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
+  - Class numbers aren't tied to days: `Planner` gives the open classes (`AppState.openNumbers`) to the places from today on. So a class that isn't taken moves by itself. `Skip` is a place that can't be used, `Again` a class that needs more sessions, `Join` more classes in one place
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
   - When a session is over, the alert asks "Did you finish this topic?", and Today asks again until there is an answer (`Planner.waiting`). No answer changes nothing
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
   - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
   - `Updates.kt`: the list of published versions, and which one to offer
-  - `Planner.week`, `behind` and `find`: the look back and the search
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
@@ -35,8 +35,6 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
   - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
-  - `Focus.kt`: the timer. It lives in its own preferences, not in `AppState`, and an alarm ends it. While it runs, the question of the schedule waits
-  - `NextWidget.kt`: the home screen widget. Its words come from `Glance.kt` in `core`. `res/layout` exists only for it
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.

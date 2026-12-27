@@ -32,16 +32,8 @@ open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity
 # Taps the first of these texts that is on the screen.
 any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
 
-# How bright the ground is just left of a text, from 0 to 765.
-ground() {
-  local at; at=$(screen | python3 -c '
-import re,sys,html
-b=[re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n) for n in re.findall(r"<node [^>]*>", sys.stdin.read()) if "text=\""+sys.argv[1] in html.unescape(n)][-1]
-l,t,r,d=map(int,b.groups()); print(l-12,(t+d)//2)' "$1")
-  adb exec-out screencap > "$OUT/raw"; python3 -c '
-import struct,sys
-d=open(sys.argv[1],"rb").read(); w,h=struct.unpack("<II",d[:8]); x,y=map(int,sys.argv[2:4]); o=len(d)-w*h*4+(y*w+x)*4; print(sum(d[o:o+3]))' "$OUT/raw" $at; rm -f "$OUT/raw"
-}
+# The app asks for a name once.
+no_name() { sleep 1; if screen | grep 'text="Skip"' > /dev/null; then shot name; tap "Skip"; fi; }
 
 # From the notification to the new version, as a person would do it.
 update_itself() { # the name of the new version
@@ -55,8 +47,10 @@ update_itself() { # the name of the new version
   any "Install" "Download and install"; sleep 5; shot 9-android-asks
   any "Update" "Install"
   for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=$1" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
-  open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
-  tap "Today"; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
+  # Android stops the old copy once more when the install ends, and that can close an app opened too early.
+  sleep 5; open_app; sleep 5; screen | grep "New in version" > /dev/null || open_app
+  wait_for "New in version"; shot 9-whats-new; tap "Good"
+  tap "Today"; no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
   echo "The app updated itself and kept the marks."
 }
 
@@ -69,12 +63,12 @@ if [[ "$NEXT" == live:* ]]; then
   for i in $(seq 1 40); do curl -fsS "$LIST" 2>/dev/null | grep -qF "\"${NEXT#live:}\"" && break; [ "$i" = 40 ] && { echo "The list doesn't name ${NEXT#live:}."; exit 1; }; sleep 20; done
 fi
 adb install -r "$FIRST"
+if [[ "$NEXT" == live:* ]]; then adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS; fi # as on a phone where the app is in use
 adb logcat -c || true # Android 8 sometimes refuses
 # Drawing starts in 5 minutes with an alert 3 minutes before, so that is due in about 2. It is over 10 minutes from now.
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
 START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 300 ))" +%H:%M)
 LATER=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 1800 ))" +%H:%M)
-LAST=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 2700 ))" +%H:%M)
 PLAN="## Goal: Drawing
 - Sessions: 5
 - Length: 5 min
@@ -85,11 +79,6 @@ PLAN="## Goal: Drawing
 - Length: 10 min
 - Days: daily
 - Time: $LATER
-## Goal: Writing
-- Sessions: 5
-- Length: 10 min
-- Days: daily
-- Time: $LAST
 ## My day
 - Sleep: 3 AM to 3:30 AM
 - Free time: 1 hour
@@ -102,11 +91,10 @@ tap "Read this plan"; wait_for "Check your goals"; shot 1-check
 tap "Looks right"; wait_for "Your fixed hours"; shot 2-hours
 tap "Build my day"; sleep 2
 if screen | grep -qF "Allow"; then shot 3-permission; tap "Allow"; fi
-wait_for "Reading 1"; shot 4-today
+no_name; wait_for "Reading 1"; shot 4-today
 if [[ "$NEXT" == live:* ]]; then
   # The published version before this one looks at the real list. It must hear of the new one, and install it.
   tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
-  adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
   # It looked when it was opened. Stopping it by force would take its notifications away, so it is only left.
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7 || true
   update_itself "${NEXT#live:}"
@@ -128,7 +116,7 @@ adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
 adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
-wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
+no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
 for t in Week Goals Plans You; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 LINK=github.com/octocat/Spoon-Knife
@@ -164,33 +152,16 @@ done
 adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shell cmd statusbar collapse
 # Without an answer nothing changes, and it asks again when the app is opened.
 adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?"; shot 8-asks-again
-tap "No, continue next time"; wait_for "Where did you stop?"; tap "No note"
+tap "No, continue next time"; wait_for "New finish date"
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
-# The timer goes on while the app is closed, and can be ended early.
-tap "Today"; tap "Writing 1 at*"; tap "Start the timer*"; wait_for "min more"; shot 8-timer
-adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell dumpsys notification --noredact > "$OUT/notifications.txt"; grep "Time left" "$OUT/notifications.txt" > /dev/null || { echo "The timer isn't among the notifications."; exit 1; }
-adb shell cmd statusbar expand-notifications; sleep 2; shot 8-timer-notification; adb shell cmd statusbar collapse
-adb shell am force-stop "$PKG"; open_app; wait_for "The timer runs"; tap "Open"; tap "I’m done"; tap "Yes, completed"; tap "No tests for this one"
+# A class that can't be done goes to the next session, and can be put back.
+tap "Reading 2 at*"; shot 8-plan-changes; tap "I can’t do this one*"; wait_for "Reading goes to the next session"; tap "Put it back"; wait_for "Reading 2"
 # The backup goes to a folder the person picks in Android's own window.
 adb shell mkdir -p /sdcard/Documents; tap "You"; for _ in 1 2 3; do screen | grep "Automatic backup" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
 tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder
 any "Use this folder" "Select"; sleep 2; if screen | grep -i 'text="Allow"' > /dev/null; then tap "Allow"; fi
 for i in $(seq 1 15); do adb shell ls /sdcard/Documents | grep "goal-tracker-.*json" && break; [ "$i" = 15 ] && { echo "No backup in the folder."; shot failed; exit 1; }; sleep 1; done
 wait_for "Saved today"; shot 8-backup
-# The widget, where the home screen lets an app offer one.
-for _ in 1 2 3; do screen | grep "Add the next session" > /dev/null && break; adb shell input swipe 500 700 500 1500; sleep 1; done
-if screen | grep "Add the next session" > /dev/null; then
-  tap "Home screen*"; sleep 3; shot 8-widget-offer; any "Add automatically" "Add to home screen" "Add"; sleep 3
-  adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop "$PKG"; sleep 1; shot 8-widget
-  if screen | grep "Drawing 1" > /dev/null; then
-    LIGHT=$(ground "Drawing 1"); open_app; tap "You"; for _ in 1 2 3; do screen | grep 'text="Dark"' > /dev/null && break; adb shell input swipe 500 1200 500 700; sleep 1; done
-    tap "Dark"; adb shell input keyevent KEYCODE_HOME; sleep 3; shot 8-widget-dark; DARK=$(ground "Drawing 1")
-    echo "The widget's ground, light and dark: $LIGHT and $DARK of 765"
-    [ "$LIGHT" -gt 400 ] && [ "$DARK" -lt 360 ] || { echo "The widget doesn't follow the theme."; exit 1; }
-  else echo "::warning::The widget isn't on the first page of the home screen."; fi
-  open_app
-fi
 if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
