@@ -11,12 +11,12 @@ import org.json.JSONObject
  * are missing, and raise [VERSION] with a step in [upgrade] if the meaning of an old one changes.
  */
 object StateJson {
-    const val VERSION = 1
+    const val VERSION = 2 // 2: sessions can be marked as not finished, and a plan remembers its hours
     private const val APP = "goal-tracker"
 
     fun write(s: AppState): String = JSONObject().apply {
         put("app", APP); put("version", VERSION); put("setUp", s.setUp); put("nextId", s.nextId)
-        put("plans", arr(s.plans) { p -> obj("id" to p.id, "name" to p.name, "source" to p.source.name, "url" to p.url, "readOn" to p.readOn.toString()) })
+        put("plans", arr(s.plans) { p -> obj("id" to p.id, "name" to p.name, "source" to p.source.name, "url" to p.url, "readOn" to p.readOn.toString(), "day" to p.day?.let(::day)) })
         put("goals", arr(s.goals) { g ->
             obj("id" to g.id, "planId" to g.planId, "since" to g.since.toString(), "target" to g.target?.toString(), "added" to g.added,
                 "byHand" to JSONArray(g.changedByHand.map { it.name }), "gone" to g.gone, "paused" to g.paused, "spec" to spec(g.spec))
@@ -31,7 +31,7 @@ object StateJson {
         put("settings", s.settings.let { x ->
             obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
                 "daysOff" to JSONArray(x.daysOff.map { it.toString() }),
-                "fixed" to arr(x.fixed) { b -> obj("name" to b.name, "days" to days(b.days), "from" to b.from, "to" to b.to) })
+                "fixed" to arr(x.fixed, ::block))
         })
     }.toString()
 
@@ -46,7 +46,7 @@ object StateJson {
     private fun upgrade(o: JSONObject): JSONObject = o
 
     private fun state(o: JSONObject) = AppState(
-        plans = o.list("plans") { Plan(it.getInt("id"), it.getString("name"), SourceKind.valueOf(it.getString("source")), it.str("url"), it.date("readOn")!!) },
+        plans = o.list("plans") { Plan(it.getInt("id"), it.getString("name"), SourceKind.valueOf(it.getString("source")), it.str("url"), it.date("readOn")!!, it.optJSONObject("day")?.let(::readDay)) },
         goals = o.list("goals") {
             Goal(it.getInt("id"), it.getInt("planId"), readSpec(it.getJSONObject("spec")), it.date("since")!!, it.date("target"), it.optInt("added", 0),
                 it.strings("byHand").map(Field::valueOf).toSet(), it.optBoolean("gone", false), it.optBoolean("paused", false))
@@ -61,7 +61,7 @@ object StateJson {
         settings = o.optJSONObject("settings")?.let { x ->
             val d = Settings()
             Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),
-                x.list("fixed") { FixedBlock(it.getString("name"), readDays(it.strings("days")), it.getInt("from"), it.getInt("to")) },
+                x.list("fixed", ::readBlock),
                 x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true))
         } ?: Settings(),
         setUp = o.optBoolean("setUp", false),
@@ -82,6 +82,17 @@ object StateJson {
         o.strings("titles"), o.optJSONArray("done")?.let { a -> (0 until a.length()).map(a::getInt).toSet() }.orEmpty(),
     )
 
+    private fun day(d: ParsedDay) = obj("sleepFrom" to d.sleep?.from, "sleepTo" to d.sleep?.to, "free" to d.freeMinutes, "alert" to d.alertMinutes,
+        "daysOff" to JSONArray(d.daysOff.map { it.toString() }), "fixed" to arr(d.fixed, ::block))
+
+    private fun readDay(o: JSONObject): ParsedDay {
+        val from = o.int("sleepFrom")
+        val to = o.int("sleepTo")
+        return ParsedDay(if (from == null || to == null) null else Range(from, to), o.list("fixed", ::readBlock), o.strings("daysOff").map(LocalDate::parse), o.int("free"), o.int("alert"))
+    }
+
+    private fun block(b: FixedBlock) = obj("name" to b.name, "days" to days(b.days), "from" to b.from, "to" to b.to)
+    private fun readBlock(o: JSONObject) = FixedBlock(o.getString("name"), readDays(o.strings("days")), o.getInt("from"), o.getInt("to"))
     private fun days(d: Set<DayOfWeek>) = JSONArray(d.sorted().map { it.name })
     private fun readDays(l: List<String>): Set<DayOfWeek> = l.map(DayOfWeek::valueOf).toSortedSet()
     private fun obj(vararg p: Pair<String, Any?>) = JSONObject().apply { for ((k, v) in p) if (v != null) put(k, v) }

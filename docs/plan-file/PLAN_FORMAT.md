@@ -41,6 +41,8 @@ A listed session that is already done can be ticked: `- [x] First class`.
 
 Keep the names of the goals the same. The app matches goals by name, so your progress stays. Sessions that are done keep their mark by their title, even when their number changes.
 
+The hours in `## My day` are read again too. The app takes the ones that changed in the file, keeps the ones you changed in the app, and shows both before you use the new version.
+
 ## Example
 
 See `template.md`, next to this file.

@@ -111,13 +111,14 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val tag = when {
                 s.status == Status.DONE -> pill("Done", Color.WHITE, tone.text)
                 s.status == Status.SHORT -> pill("Short", Color.WHITE, tone.text)
+                s.status == Status.PART -> pill("Not finished", Color.WHITE, tone.text)
                 missed -> pill("Missed", Colors.RED, Color.WHITE)
                 s === next -> pill(if (at <= now) "Now" else "Next", Colors.INK, Color.WHITE)
                 date == today && s.end!! <= now -> pill("Mark it", Colors.INK, Color.WHITE)
                 else -> null
             }?.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
             val name = Alerts.label(s)
-            val sub = listOfNotNull(s.title, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
+            val sub = listOfNotNull(s.title, if (s.continued) "goes on from last time" else null, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
             val ink = if (missed) Colors.RED else tone.text
             lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink)).grow(), tag).apply {
                 box(if (missed) Color.WHITE else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
@@ -177,6 +178,7 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = LocalDate.no
                     val (label, fill, ink, edge) = when {
                         s.status == Status.MISSED -> Chip(strike(s.goal.spec.name), Color.WHITE, Colors.RED, Colors.RED)
                         s.status == Status.DONE -> Chip("✓ ${s.goal.spec.name}", tone.fill, tone.text, null)
+                        s.status == Status.PART -> Chip("${s.goal.spec.name}, not finished", tone.fill, tone.text, null)
                         s.at == null -> Chip("${s.goal.spec.name}, no room", Colors.ROSE, Colors.RED, null)
                         s.extra -> Chip("${s.goal.spec.name}$time", tone.fill, tone.text, Colors.INK)
                         else -> Chip("${s.goal.spec.name}$time", tone.fill, tone.text, null)
@@ -288,6 +290,8 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
         }
         add(bar(listOf(Colors.of(g, state.goals).dot to f.done.toFloat()), f.total.toFloat()), 14)
         add(note("${f.done} of ${f.total} done, ${f.left} left"), 6)
+        val parts = state.marks.values.count { it.goalId == g.id && it.status == Status.PART }
+        if (parts > 0 && !f.finished) add(note(if (parts == 1) "One session wasn’t finished, so you go on with it the next time. That moved the finish date." else "$parts sessions weren’t finished, so you go on with them the next time. That moved the finish date."), 6)
         val options = planner.catchUp(g)
         if (f.recentDone < f.recentPlanned && !f.finished && (late || f.daysLate > 0)) {
             add(text((if (late) "Why: in" else "In") + " the last 4 weeks you planned ${f.recentPlanned} and did ${f.recentDone}. " + when {
@@ -355,7 +359,7 @@ class PlansScreen(app: MainActivity) : Screen(app) {
                 add(column(text(p.name, 17f, Weight.BOLD), note("$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
                     Flow(app, 8, 8).apply { listOf(
                         if (p.source == SourceKind.GITHUB) pill(if (busy == p.id) "Reading…" else "Refresh", Colors.YELLOW) { refresh(p.id, p.name, p.url!!) }
-                        else pill("Upload a new version", Colors.YELLOW) { app.pickPlan() },
+                        else pill("Upload a new version", Colors.YELLOW) { app.pickPlan(p.id) },
                         pill("Remove", Color.WHITE) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
             }
             add(main("Add a plan") { app.show(StartScreen(app)) }, 14)

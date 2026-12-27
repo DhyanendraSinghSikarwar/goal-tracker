@@ -18,6 +18,8 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `DayLayout.kt`: finds room in a day around sleep, fixed hours and events
   - `Planner.kt`: walks day by day from an `AppState`: sessions, finish dates, real pace, catch-up, advice
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
+  - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
+  - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
@@ -44,7 +46,7 @@ cd tools/local-check && SCREENS=/tmp/screens ../../gradlew test
 
 The second compiles the app against a copy of Android from Maven Central, taps through the screens, and saves a picture of each one in the folder in `SCREENS`. Look at the pictures after changing a screen.
 
-On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, and reads a public repo (`tools/emulator-test.sh`). The log lists the words on each screen. The pictures are in the run's artifacts.
+On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, and reads a public repo (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
 
 ## Release
 

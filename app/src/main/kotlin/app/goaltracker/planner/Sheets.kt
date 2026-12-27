@@ -53,11 +53,12 @@ object Sheets {
         open(app) {
             val name = Alerts.label(s)
             val time = s.at?.let { "${Words.time(it)} to ${Words.time(it + s.length)}" } ?: "no time free"
-            val head = column(title(if (s.date > today) name else "Did you do $name?"), text(listOfNotNull(s.title, "${Words.dateLong(s.date)}, $time").joinToString("\n"), 15.5f, color = Colors.MUTED), gap = 4)
+            val head = column(title(if (s.date > today) name else "Did you do $name?"), text(listOfNotNull(s.title, if (s.continued) "Goes on from last time" else null, "${Words.dateLong(s.date)}, $time").joinToString("\n"), 15.5f, color = Colors.MUTED), gap = 4)
             val c = column(head)
             if (s.date <= today) {
                 val tone = Colors.of(s.goal, app.state.goals)
                 c.add(big(Icon.YES, "Done", null, tone.fill, tone.text) { done(app, s) }, 16)
+                if (!s.goal.isHabit) c.add(big(Icon.PART, "Not finished", goesOn(app, Actions.mark(app.state, s, Status.PART), s), Colors.CREAM, Colors.INK) { part(app, s) }, 10)
                 val after = Actions.mark(app.state, s, Status.MISSED)
                 val shift = app.planner.shiftsTo(Planner(after, today)).firstOrNull { it.name == s.goal.spec.name }
                 c.add(big(Icon.NO, "Missed", if (s.goal.isHabit) null else shift?.let { "${s.goal.spec.name} finishes ${Words.shift(it.days)}" } ?: "The finish date is worked out again", Colors.ROSE, Color.parseColor("#8D1C0C")) { missed(app, s) }, 10)
@@ -73,14 +74,33 @@ object Sheets {
         row(icon(icon, ink, 26, 3f), column(text(label, 18f, Weight.BOLD, ink), sub?.let { text(it, 14f, color = ink) }).grow(), gap = 14).box(fill, 18).pad(18, 14).tap(listOfNotNull(label, sub).joinToString(". "), action)
 
     private fun marked(app: MainActivity, s: Session) = open(app) {
-        val said = when (s.status) { Status.DONE -> "Done"; Status.SHORT -> "Short version done"; else -> "Missed" }
-        column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)
+        val said = when (s.status) { Status.DONE -> "Done"; Status.SHORT -> "Short version done"; Status.PART -> "Not finished"; else -> "Missed" }
+        column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), if (s.status == Status.PART) text(goesOn(app, app.state, s, false), 15.5f) else null, main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)
     }
 
     private fun done(app: MainActivity, s: Session) {
         app.change("${Alerts.label(s)} done") { Actions.mark(it, s, Status.DONE) }
         val mark = app.state.marks[s.slot] ?: return
         if (app.state.settings.shortTests && mark.number != null) recall(app, s.slot)
+    }
+
+    /** Where the rest is done, and what that does to the finish date. */
+    private fun goesOn(app: MainActivity, after: AppState, s: Session, moves: Boolean = true): String {
+        val p = Planner(after, app.today())
+        val g = after.goal(s.goal.id) ?: return ""
+        val n = after.marks[s.slot]?.number
+        if (n in after.doneNumbers(g)) return "The rest is done."
+        val next = generateSequence(app.today()) { it.plusDays(1) }.take(60).firstNotNullOfOrNull { d -> p.sessionsOn(d).firstOrNull { it.goal.id == g.id && it.status == null && it.number == n } }
+        val end = p.forecast(g).onSchedule
+        val days = if (moves) app.planner.shiftsTo(p).firstOrNull { it.name == g.spec.name }?.days else null
+        return listOfNotNull(next?.let { "You go on with it on ${Words.day(it.date.dayOfWeek)} ${Words.date(it.date)}" } ?: "You go on with it next time",
+            end?.let { "${g.spec.name} finishes ${Words.dateYear(it, app.today())}" + if (days != null && days != 0) ", ${Words.shift(days)}" else "" }).joinToString(". ") + "."
+    }
+
+    private fun part(app: MainActivity, s: Session) {
+        val after = Planner(Actions.mark(app.state, s, Status.PART), app.today())
+        val end = after.state.goal(s.goal.id)?.let { after.forecast(it).onSchedule }
+        app.change(end?.let { "You go on with it next time. New finish date: ${Words.dateYear(it, app.today())}" } ?: "You go on with it next time") { Actions.mark(it, s, Status.PART) }
     }
 
     private fun missed(app: MainActivity, s: Session) {
@@ -105,7 +125,8 @@ object Sheets {
         val c = column(title("What happened to these?"), gap = 4)
         for (s in list.take(20)) {
             fun set(st: Status) { Store.update(app) { Actions.mark(it, s, st) }; app.refresh(); if (app.planner.unmarked().isEmpty()) app.closeSheet() else unmarked(app) }
-            c.add(row(column(text(s.goal.spec.name, 16f, Weight.BOLD), note("${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}")).grow(), pill("Done", Colors.INK, Color.WHITE) { set(Status.DONE) }, pill("Missed", Color.WHITE) { set(Status.MISSED) }, gap = 6).box(Colors.PALE, 16).pad(14, 6), 8)
+            val pills = listOfNotNull(pill("Done", Colors.INK, Color.WHITE) { set(Status.DONE) }, if (s.goal.isHabit) null else pill("Not finished", Color.WHITE) { set(Status.PART) }, pill("Missed", Color.WHITE) { set(Status.MISSED) })
+            c.add(column(text(s.goal.spec.name, 16f, Weight.BOLD), note("${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}"), Flow(app, 6, 6).apply { pills.forEach(::addView) }.top(6)).box(Colors.PALE, 16).pad(14, 10), 8)
         }
         c.add(second("Close") { app.closeSheet() }, 14)
         c

@@ -66,16 +66,22 @@ class StartScreen(app: MainActivity) : Screen(app) {
 class Draft(val name: String, val source: SourceKind, val url: String?, val text: String, val parsed: ParsedPlan, val replaces: Int?) {
     val answers = HashMap<String, Answers>()
 
-    fun apply(state: AppState, today: LocalDate): AppState = Actions.usePlan(state, today, name, source, url, parsed, answers, replaces)
+    /** Off when the person wants to keep the hours that are in the app. */
+    var useDay = true
+
+    fun apply(state: AppState, today: LocalDate): AppState = Actions.usePlan(state, today, name, source, url, parsed, answers, replaces, useDay)
 
     companion object {
         /** Plans in use. One from an unfinished first set-up isn't yet. */
         private fun known(app: MainActivity) = if (app.state.setUp) app.state.plans else emptyList()
 
-        /** A file with the name of an uploaded plan is a new version of it. */
-        fun file(app: MainActivity, name: String, text: String): Draft {
-            val old = known(app).firstOrNull { it.source != SourceKind.GITHUB && it.name == name }
-            return Draft(name, SourceKind.FILE, null, text, PlanParser(LocalDate.now()).parse(text), old?.id)
+        /** Phones name a second download "plan (1).md". It is still the same plan. */
+        private fun plain(name: String) = name.replace(Regex("""\s*\(\d+\)(?=\.[^.]*$|$)"""), "").trim().lowercase()
+
+        /** A file with the name of an uploaded plan is a new version of it. So is any file that was picked for the plan [of]. */
+        fun file(app: MainActivity, name: String, text: String, of: Int? = null): Draft {
+            val old = known(app).firstOrNull { it.id == of } ?: known(app).firstOrNull { it.source != SourceKind.GITHUB && plain(it.name) == plain(name) }
+            return Draft(old?.name ?: name, old?.source ?: SourceKind.FILE, null, text, PlanParser(LocalDate.now()).parse(text), old?.id)
         }
 
         fun pasted(app: MainActivity, text: String): Draft {
@@ -221,8 +227,10 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
         val id = draft.replaces!!
         val after = draft.apply(state, today)
         val list = Actions.changes(state, after, id, today)
+        val hours = draft.parsed.day?.let { Actions.hourChanges(state.settings, Actions.newHours(state.settings, state.plans.first { p -> p.id == id }.day, it)) }.orEmpty()
+        val same = list.isEmpty() && hours.isEmpty()
         val body = column().apply {
-            if (list.isEmpty()) add(text("Nothing changed in this plan since you last read it."))
+            if (same) add(text("Nothing changed in this plan since you last read it."))
             for (c in list) add(column(
                 text(when (c.kind) { PlanChange.Kind.ADDED -> "${c.goal} is new"; PlanChange.Kind.REMOVED -> "${c.goal} is no longer in the plan"; else -> c.goal }, 18f, Weight.BOLD),
                 *c.notes.map { text(it, 15.5f) }.toTypedArray(),
@@ -232,16 +240,20 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
                     column(note("would be").apply { setTextColor(Colors.INK); gravity = Gravity.END }, text(Words.date(c.after!!), 30f, Weight.HEAVY).apply { gravity = Gravity.END }).grow()) else null,
                 gap = 6,
             ).box(Colors.YELLOW, 20).pad(16, 14), 10)
-            if (list.isNotEmpty()) add(note("What you already marked as done stays done."), 12)
+            if (hours.isNotEmpty()) {
+                add(column(text("Your fixed hours", 18f, Weight.BOLD), *(if (draft.useDay) hours else listOf("The hours in the app stay as they are.")).map { text(it, 15.5f) }.toTypedArray(), gap = 6).box(Colors.PALE, 20).pad(16, 14), 10)
+                add(toggle("Use the hours in this file", draft.useDay) { draft.useDay = it; app.refresh() }, 8)
+            }
+            if (!same) add(note("What you already marked as done stays done."), 12)
             problems()?.let { add(it, 14) }
         }
         val left = open().filter { (name, need) -> after.goals.first { it.planId == id && it.spec.name == name }.spec.missing.contains(need) }
         frame("What changed", draft.name, body, column(
-            if (list.isEmpty()) main("Done") { app.back() } else main("Use the new plan") {
+            if (same) main("Done") { app.back() } else main("Use the new plan") {
                 if (left.isNotEmpty()) app.toast("${left.first().first} is missing its ${when (left.first().second) { Need.SESSIONS -> "number of sessions"; Need.LENGTH -> "length"; Need.DAYS -> "days" }}. Add it to the plan file.")
                 else { app.reset(GoalsScreen(app)); app.change("New plan in use") { after } }
             },
-            if (list.isEmpty()) null else second("Keep the old one") { app.back() }, gap = 8), app::back)
+            if (same) null else second("Keep the old one") { app.back() }, gap = 8), app::back)
     }
 
     companion object {

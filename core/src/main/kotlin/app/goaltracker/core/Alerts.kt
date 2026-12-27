@@ -36,7 +36,7 @@ object Alerts {
                 out += Alert(
                     "start|${s.slot}", Alert.Kind.START, start.minusMinutes(set.alertMinutes.toLong()),
                     if (set.alertMinutes == 0) "$name starts now" else "$name starts in ${set.alertMinutes} minutes",
-                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", s.title).joinToString(". "),
+                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", if (s.continued) "Goes on from last time" else null, s.title).joinToString(". "),
                     s.slot, backup?.length,
                 )
                 if (set.askAfter) out += Alert(

@@ -63,7 +63,11 @@ data class Settings(
 
 enum class SourceKind { FILE, PASTED, GITHUB, BY_HAND }
 
-data class Plan(val id: Int, val name: String, val source: SourceKind, val url: String? = null, val readOn: LocalDate)
+data class Plan(
+    val id: Int, val name: String, val source: SourceKind, val url: String? = null, val readOn: LocalDate,
+    /** The hours the file gave when it was last read. What differs from them was changed in the app. */
+    val day: ParsedDay? = null,
+)
 
 /** The parts of a goal a person changed in the app. Reading the plan again leaves these alone. */
 enum class Field { TOTAL, LENGTH, DAYS, TIME, START, MILESTONE, BACKUP }
@@ -94,7 +98,11 @@ data class Goal(
     fun title(number: Int): String? = spec.titles.getOrNull(number - 1)
 }
 
-enum class Status { DONE, SHORT, MISSED }
+/**
+ * PART is a session that was started and not finished. It goes on in the next place of the goal, so
+ * the sessions after it move by one and the finish date moves too.
+ */
+enum class Status { DONE, SHORT, MISSED, PART }
 
 /** What happened to one session. [slot] says which place in the schedule it was. */
 data class Mark(
@@ -139,4 +147,8 @@ data class AppState(
     /** Session numbers that are done, from the plan and from marks. */
     fun doneNumbers(goal: Goal): Set<Int> =
         goal.spec.doneAlready + marks.values.filter { it.goalId == goal.id && it.status == Status.DONE }.mapNotNull { it.number }
+
+    /** Session numbers that were started and still go on. */
+    fun startedNumbers(goal: Goal): Set<Int> =
+        marks.values.filter { it.goalId == goal.id && it.status == Status.PART }.mapNotNull { it.number }.toSet() - doneNumbers(goal)
 }

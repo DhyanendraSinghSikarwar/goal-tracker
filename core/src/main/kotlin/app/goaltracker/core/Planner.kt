@@ -17,6 +17,8 @@ data class Session(
     val status: Status?,
     val extra: Boolean = false,
     val shiftedFor: String? = null,
+    /** True when an earlier session with this number wasn't finished. */
+    val continued: Boolean = false,
 ) {
     val end: Int? get() = at?.plus(length)
 }
@@ -64,6 +66,7 @@ class Planner(val state: AppState, val today: LocalDate) {
     private val layout = DayLayout(state.settings, state.events)
     private val active = state.goals.filter { it.active && it.days.isNotEmpty() || it.active && hasLooseSlots(it) }
     private val done = state.goals.associate { it.id to state.doneNumbers(it) }
+    private val started = state.goals.associate { it.id to state.startedNumbers(it) }
     private val movesByDate = state.moves.values.groupBy { it.date }
     private val days = sortedMapOf<LocalDate, List<Session>>()
     private val finish = HashMap<Int, LocalDate>()
@@ -106,7 +109,7 @@ class Planner(val state: AppState, val today: LocalDate) {
                 if (!g.isHabit && p.at != null && number == null) return@map null
                 if (number != null && queue.isEmpty()) finish[g.id] = date
                 if (p.at != null) regular.getOrPut(g.id) { mutableListOf() } += date
-                Session(p.slot.id, g, date, p.at, p.slot.length, number, number?.let(g::title), null, p.slot.extra, p.shiftedFor)
+                Session(p.slot.id, g, date, p.at, p.slot.length, number, number?.let(g::title), null, p.slot.extra, p.shiftedFor, number in started.getValue(g.id))
             }.filterNotNull()
             if (sessions.isNotEmpty() || marked.isNotEmpty()) days[date] = order(marked + sessions)
             date = date.plusDays(1)
@@ -158,7 +161,8 @@ class Planner(val state: AppState, val today: LocalDate) {
         val from = maxOf(today.minusDays(daysBack.toLong()), goal.since, goal.spec.start ?: goal.since)
         var planned = 0
         var did = 0
-        for (m in state.marks.values) if (m.goalId == goal.id && m.date in from..today) {
+        // A session that goes on next time is neither missed nor done. It already moved the finish date.
+        for (m in state.marks.values) if (m.goalId == goal.id && m.date in from..today && m.status != Status.PART) {
             if (!m.extra) planned++
             if (m.status == Status.DONE) did++
         }
@@ -262,7 +266,7 @@ class Planner(val state: AppState, val today: LocalDate) {
                     if (d.dayOfWeek != day || d < g.since) continue
                     val s = sessionsOn(d).firstOrNull { it.goal.id == g.id && !it.extra } ?: continue
                     planned++
-                    if (s.status != Status.DONE) missed++
+                    if (s.status != Status.DONE && s.status != Status.PART) missed++
                 }
                 if (missed < 2 || missed * 2 < planned) continue
                 val next = (1L..7L).map { today.plusDays(it) }.filter { it.dayOfWeek !in g.days && it !in state.settings.daysOff }

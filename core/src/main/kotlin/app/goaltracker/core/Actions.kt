@@ -16,15 +16,23 @@ object Actions {
 
     // ---- plans ----
 
-    /** Adds a plan, or replaces the plan with the same id while keeping marks and changes made by hand. */
+    /**
+     * Adds a plan, or replaces the plan with the same id while keeping marks and changes made by hand.
+     * With [useDay], the sleep and fixed hours in the file are used as well.
+     */
     fun usePlan(
         state: AppState, today: LocalDate, name: String, source: SourceKind, url: String?, parsed: ParsedPlan,
-        answers: Map<String, Answers> = emptyMap(), replaces: Int? = null, useDay: Boolean = replaces == null,
+        answers: Map<String, Answers> = emptyMap(), replaces: Int? = null, useDay: Boolean = true,
     ): AppState {
         val planId = replaces ?: state.nextId
         var next = if (replaces == null) state.nextId + 1 else state.nextId
         val old = state.goals.filter { it.planId == planId }.associateBy { it.spec.key }
-        var settings = if (useDay && parsed.day != null) merge(state.settings, parsed.day) else state.settings
+        val last = state.plans.firstOrNull { it.id == planId }
+        val settings = when {
+            !useDay || parsed.day == null -> state.settings
+            last == null -> merge(state.settings, parsed.day)
+            else -> newHours(state.settings, last.day, parsed.day)
+        }
         val fresh = mutableListOf<Goal>()
         for (raw in parsed.goals) {
             val a = answers[raw.key] ?: Answers()
@@ -40,7 +48,7 @@ object Actions {
             fresh += before?.copy(spec = spec, gone = false) ?: Goal(next++, planId, spec, since = today)
         }
         val gone = old.values.filter { o -> fresh.none { it.id == o.id } }.map { it.copy(gone = true) }
-        val plan = Plan(planId, name, source, url, today)
+        val plan = Plan(planId, name, source, url, today, parsed.day)
         var out = state.copy(
             plans = if (replaces == null) state.plans + plan else state.plans.map { if (it.id == planId) plan else it },
             goals = (state.goals.filter { it.planId != planId } + fresh + gone).sortedBy { it.id },
@@ -95,7 +103,7 @@ object Actions {
         val marks = after.marks.mapValues { (_, m) ->
             val title = m.title
             val g = after.goal(m.goalId)
-            if (m.status != Status.DONE || title == null || g == null || g.gone || before.goal(m.goalId)?.spec?.titles == g.spec.titles) m else {
+            if (m.status != Status.DONE && m.status != Status.PART || title == null || g == null || g.gone || before.goal(m.goalId)?.spec?.titles == g.spec.titles) m else {
                 val n = g.spec.titles.indexOfFirst { it.equals(title, ignoreCase = true) } + 1
                 if (n > 0) m.copy(number = n) else m
             }
@@ -258,4 +266,32 @@ object Actions {
         sleep = d.sleep ?: s.sleep, fixed = d.fixed.ifEmpty { s.fixed }, daysOff = s.daysOff + d.daysOff,
         freeMinutes = d.freeMinutes ?: s.freeMinutes, alertMinutes = d.alertMinutes ?: s.alertMinutes,
     )
+
+    /**
+     * The hours after a plan was read again. Only what changed in the file since [old] is taken, so hours
+     * changed or added in the app stay. [old] is null for a plan read by a version that didn't keep them.
+     */
+    fun newHours(s: Settings, old: ParsedDay?, new: ParsedDay): Settings {
+        val names = new.fixed.map { it.name.lowercase() }
+        val own = s.fixed.filter { it !in old?.fixed.orEmpty() && it.name.lowercase() !in names }
+        return s.copy(
+            sleep = new.sleep?.takeIf { it != old?.sleep } ?: s.sleep,
+            fixed = if (new.fixed.isEmpty() || new.fixed == old?.fixed) s.fixed else new.fixed + own,
+            daysOff = s.daysOff - (old?.daysOff.orEmpty() - new.daysOff.toSet()).toSet() + (new.daysOff - old?.daysOff.orEmpty().toSet()),
+            freeMinutes = new.freeMinutes?.takeIf { it != old?.freeMinutes } ?: s.freeMinutes,
+            alertMinutes = new.alertMinutes?.takeIf { it != old?.alertMinutes } ?: s.alertMinutes,
+        )
+    }
+
+    /** What is different in the hours, one line each, to show before they are used. */
+    fun hourChanges(a: Settings, b: Settings): List<String> = buildList {
+        fun hours(x: FixedBlock) = "${Words.days(x.days)}, ${Words.time(x.from)} to ${Words.time(x.to)}"
+        if (a.sleep != b.sleep) add("Sleep: ${Words.time(b.sleep.from)} to ${Words.time(b.sleep.to)}")
+        for (x in b.fixed) if (x !in a.fixed) add("${x.name}: ${hours(x)}" + if (a.fixed.any { it.name.equals(x.name, true) }) "" else ", new")
+        for (x in a.fixed) if (b.fixed.none { it.name.equals(x.name, true) }) add("${x.name} goes away")
+        for (d in (b.daysOff - a.daysOff).sorted()) add("Day off: ${Words.date(d)}")
+        for (d in (a.daysOff - b.daysOff).sorted()) add("No day off any more: ${Words.date(d)}")
+        if (a.freeMinutes != b.freeMinutes) add("Free time a day: ${if (b.freeMinutes == 0) "none" else Words.length(b.freeMinutes)}")
+        if (a.alertMinutes != b.alertMinutes) add("Alert: ${if (b.alertMinutes == 0) "at the start" else "${b.alertMinutes} min before"}")
+    }
 }

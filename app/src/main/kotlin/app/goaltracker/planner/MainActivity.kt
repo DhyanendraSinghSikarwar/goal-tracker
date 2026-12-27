@@ -82,6 +82,7 @@ class MainActivity : Activity() {
             else -> { reset(StartScreen(this)); if (state.plans.isNotEmpty()) show(HoursScreen(this, true)) }
         }
         // Android closed the app in the background. What was typed comes back.
+        newVersionOf = saved?.getInt(VERSION_OF, 0)?.takeIf { it > 0 }
         if (kept == null) saved?.getString(TYPED)?.let { show(PasteScreen(this, it)) }
         Store.damaged?.let { toast("Your saved progress couldn’t be read. A copy of it was kept.") }
         if (saved == null) handle(intent)
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
+        newVersionOf?.let { out.putInt(VERSION_OF, it) }
         // Android refuses to keep much more than this.
         (current as? PasteScreen)?.text?.takeIf { it.isNotBlank() && it.length < 200_000 }?.let { out.putString(TYPED, it) }
     }
@@ -240,7 +242,11 @@ class MainActivity : Activity() {
     /** Text on its way to a file. It waits on disk, because Android may close the app while a place is chosen. */
     private val toSave get() = java.io.File(cacheDir, "to-save")
 
-    fun pickPlan() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
+    /** The plan that the next picked file is a new version of. */
+    private var newVersionOf: Int? = null
+
+    fun pickPlan(of: Int? = null) { newVersionOf = of; pickFile() }
+    private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
     fun pickBackup() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP)
 
     fun saveFile(name: String, type: String, text: String) {
@@ -255,14 +261,14 @@ class MainActivity : Activity() {
         val uri = data?.data
         if (result != RESULT_OK || uri == null) return
         when (code) {
-            PICK_PLAN -> openPlan(uri)
+            PICK_PLAN -> openPlan(uri, newVersionOf)
             PICK_BACKUP -> background({ readText(uri) }) { r -> r.onSuccess { PlansScreen.restore(this, it) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
             SAVE -> background({ val text = toSave.readBytes(); contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) }; toSave.delete() }) { r -> toast(if (r.isSuccess) "Saved" else "Couldn’t save the file.") }
         }
     }
 
-    private fun openPlan(uri: Uri) = background({ nameOf(uri) to readText(uri) }) { r ->
-        r.onSuccess { (name, text) -> CheckScreen.open(this, Draft.file(this, name, text)) }.onFailure { toast(it.message ?: "Couldn’t read this file.") }
+    private fun openPlan(uri: Uri, of: Int? = null) = background({ nameOf(uri) to readText(uri) }) { r ->
+        r.onSuccess { (name, text) -> CheckScreen.open(this, Draft.file(this, name, text, of)) }.onFailure { toast(it.message ?: "Couldn’t read this file.") }
     }
 
     private fun nameOf(uri: Uri): String = runCatching {
@@ -309,5 +315,6 @@ class MainActivity : Activity() {
         private const val PICK_BACKUP = 2
         private const val SAVE = 3
         private const val TYPED = "typed"
+        private const val VERSION_OF = "version-of"
     }
 }

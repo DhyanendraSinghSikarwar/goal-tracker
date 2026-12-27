@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the debug build on a running emulator and uses it like a person: share a plan, build the
-# day, and wait for a real alert. Pictures and logs go to the folder given as the second argument.
+# day, wait for a real alert, mark sessions and install an update. Pictures and logs go to the folder
+# given as the second argument. With an older install file as the fourth, the test starts from that one.
 set -euo pipefail
-APK=$1; OUT=$2; PKG=${3:-app.goaltracker.planner.debug}
+APK=$1; OUT=$2; PKG=${3:-app.goaltracker.planner.debug}; FIRST=${4:-$APK}
 mkdir -p "$OUT"
 adb() { timeout 60 "$(type -P adb)" "$@" </dev/null; } # nothing here may wait forever
 
@@ -13,14 +14,14 @@ shot() {
 }
 screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml; }
 wait_for() { echo "Looking for: $1"; for _ in $(seq 1 30); do if screen | grep -qF "$1"; then return 0; fi; sleep 1; done; echo "Never saw: $1"; screen > "$OUT/last-screen.xml" || true; shot failed; adb logcat -d > "$OUT/log.txt"; grep -E -A 15 "FATAL EXCEPTION|ANR in" "$OUT/log.txt" | head -60; exit 1; }
-tap() { # taps the middle of the last thing with this text or description
-  wait_for "$1"
+tap() { # taps the middle of the last thing with this text or description. A * at the end stands for any more words
+  wait_for "${1%\*}"
   local at; at=$(screen | python3 -c '
 import re,sys,html
 want=sys.argv[1].lower(); hit=None
 for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
     a={k:html.unescape(v) for k,v in re.findall(r"([\w-]+)=\"([^\"]*)\"", n)}
-    if want in (a.get("text","").lower(), a.get("content-desc","").lower()): hit=a["bounds"]
+    if want in (a.get("text","").lower(), a.get("content-desc","").lower()) or want[-1:]=="*" and a.get("content-desc","").lower().startswith(want[:-1]): hit=a["bounds"]
 l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1")
   adb shell input tap $at; sleep 1
 }
@@ -28,16 +29,22 @@ l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1")
 # A busy emulator can freeze its own home screen, and that message would cover the app.
 adb shell settings put global hide_error_dialogs 1
 for _ in $(seq 1 30); do [ "$(adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 3; done
-adb install -r "$APK"
+adb install -r "$FIRST"
 adb logcat -c || true # Android 8 sometimes refuses
 # A plan whose only session starts 12 minutes from now, so its alert is due in about 2.
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
 START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 720 ))" +%H:%M)
+LATER=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 1800 ))" +%H:%M)
 PLAN="## Goal: Reading
 - Sessions: 5
 - Length: 10 min
 - Days: daily
 - Time: $START
+## Goal: Drawing
+- Sessions: 5
+- Length: 10 min
+- Days: daily
+- Time: $LATER
 ## My day
 - Sleep: 3 AM to 3:30 AM
 - Free time: 1 hour"
@@ -61,10 +68,15 @@ for i in $(seq 1 24); do
   sleep 10
 done
 adb shell cmd statusbar expand-notifications; sleep 2; shot 5-alert; adb shell cmd statusbar collapse
-# An update must keep the progress: install the same file again and look.
+# An update must keep the plan and the marks: mark one session, install the new file and look.
+adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
+tap "Reading 1 at*"; tap "Done"; tap "No tests for this one"
 adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
-wait_for "Reading 1"; shot 6-after-update
+wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
+# A session that isn't finished goes on the next day, and the finish date moves.
+tap "Drawing 1 at*"; wait_for "1 day later"; shot 6-not-finished; tap "Not finished"; wait_for "New finish date"
+tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 6-next-day
 for t in Week Goals Plans; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"

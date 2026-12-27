@@ -74,6 +74,7 @@ object Alarms {
             }
             Alert.Kind.ASK -> {
                 n.addAction(action("Done", answer(context, slot, Status.DONE)))
+                if (Store.get(context).goal(slot.substringBefore('|').toInt())?.isHabit == false) n.addAction(action("Not finished", answer(context, slot, Status.PART)))
                 n.addAction(action("Missed", answer(context, slot, Status.MISSED)))
             }
             Alert.Kind.BACKUP -> n.addAction(action("Did it", answer(context, slot, Status.SHORT)))
@@ -97,9 +98,10 @@ object Alarms {
         if (session == null) { manager.cancel(tag(slot), 1); return }
         val after = Store.update(context) { Actions.mark(it, session, status) }
         val goal = after.goal(session.goal.id)
-        if (status != Status.MISSED || goal == null || goal.isHabit) { manager.cancel(tag(slot), 1); return }
+        if (status != Status.MISSED && status != Status.PART || goal == null || goal.isHabit) { manager.cancel(tag(slot), 1); return }
         val f = Planner(after, today).forecast(goal)
         val text = when {
+            status == Status.PART -> "You go on with it next time. " + (f.onSchedule?.let { "New finish date: ${Words.date(it)}." } ?: "")
             f.neverAtPace || f.expected == null -> "No finish date at this pace. Tap to plan it."
             f.daysLate == 0 -> "It still finishes on ${Words.date(f.expected!!)}."
             else -> "It now finishes on ${Words.date(f.expected!!)}, ${Words.count(f.daysLate, "day")} later. Tap to catch up."
