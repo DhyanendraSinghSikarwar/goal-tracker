@@ -2,6 +2,19 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 9,
+   "name": "1.4.4",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.4.apk",
+   "size": 973887,
+   "sha256": "30e5926b3b6eeb68266faba1920522e529d10aca28bb46892441768e9b46e9ba",
+   "minSdk": 26,
+   "notes": [
+    "Made for Android 16, so phones have less reason to warn about the app",
+    "When a phone stops an update, the app says what happened"
+   ]
+  },
+  {
    "code": 8,
    "name": "1.4.3",
    "date": "2026-12-28",
