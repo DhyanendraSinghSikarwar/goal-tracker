@@ -279,7 +279,8 @@ class GoalsScreen(app: MainActivity) : Screen(app) {
                 add(line())
             }
             if (courses.isNotEmpty()) add(note("The strong colour is done, the next is one month from now, and the faintest is two months, if you keep to the plan."), 12)
-            add(second("Look back at 2 weeks") { app.show(ReviewScreen(app)) }, 14)
+            add(second("Look back at your week") { app.show(ReviewScreen(app)) }, 14)
+            if (courses.isNotEmpty()) add(second("Find a session") { app.show(FindScreen(app)) }, 8)
         }
         frame("Goals", Words.dateLong(today), body)
     }
@@ -370,29 +371,59 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
     }
 }
 
-class ReviewScreen(app: MainActivity) : Screen(app) {
+class ReviewScreen(app: MainActivity, private var monday: LocalDate = app.state.settings.weekOf(LocalDate.now())) : Screen(app) {
     override fun build(): View = ui.run {
-        val from = today.minusDays(13)
-        val advice = planner.advice()
+        val now = state.settings.weekOf(today)
+        val week = planner.week(monday, app.nowMinutes())
+        val advice = if (monday == now) planner.advice() else null
         val body = column().apply {
-            var any = false
-            for (g in state.goals.filter { it.active }) {
-                val (planned, did) = planner.recent(g, 13)
-                if (planned == 0 && did == 0) continue
-                any = true
-                val name = text(g.spec.name, 16f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-                val b = bar(listOf(Colors.of(g, state.goals).dot to did.toFloat()), maxOf(planned, did).toFloat()).apply { layoutParams = LinearLayout.LayoutParams(0, dp(16), 1.1f) }
-                add(row(name, b, text("$did of $planned", 16f, Weight.BOLD).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(dp(72), WRAP_CONTENT) }, gap = 8).pad(0, 8))
+            add(row(second("Week before") { monday = monday.minusDays(7); app.refresh(true) }.grow(), if (monday < now) second("Week after") { monday = monday.plusDays(7); app.refresh(true) }.grow() else null, gap = 8))
+            if (week.isEmpty()) add(text(if (monday == now) "Nothing to look back at yet this week." else "Nothing was planned in this week."), 14)
+            else {
+                val planned = week.sumOf { it.planned }; val done = week.sumOf { it.done }
+                add(column(text(if (done == 0) "0 h" else Words.length(done), 34f, Weight.HEAVY), text("done of ${Words.length(planned)} planned${if (monday == now) " so far" else ""}")).box(Colors.ACCENT, 20).pad(18, 14), 12)
+                for (w in week.sortedByDescending { it.planned }) add(column(
+                    row(text(w.goal.spec.name, 16f, Weight.BOLD).grow(), text("${if (w.done == 0) "0" else Words.length(w.done)} of ${Words.length(w.planned)}", 16f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }),
+                    bar(listOf(Colors.of(w.goal, state.goals).dot to w.done.toFloat()), maxOf(w.planned, w.done).toFloat()), gap = 7).pad(0, 9).tap("${w.goal.spec.name}, ${Words.length(w.done)} of ${Words.length(w.planned)}") { app.show(GoalScreen(app, w.goal.id)) }, 4)
             }
-            if (!any) add(text("Nothing to look back at yet. Come back after your first week."))
+            if (monday == now) planner.behind()?.let { f ->
+                add(column(text("${f.goal.spec.name} is behind most", 18f, Weight.BOLD), text(if (f.neverAtPace) "At your pace it has no finish date." else "At your pace it finishes on ${Words.dateYear(f.expected!!, today)}, ${Words.count(f.daysLate, "day")} later than planned."), pill("See how to catch up", Colors.INK, Colors.ON_INK) { app.show(GoalScreen(app, f.goal.id)) }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).also { it.topMargin = dp(8) } }, gap = 6).box(Colors.CREAM, 20, Colors.ACCENT).pad(18, 16), 16)
+            }
             if (advice != null) {
-                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 19f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned}. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.ACCENT, 20).pad(18, 16), 16)
+                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 18f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned} in 4 weeks. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.PALE, 20).pad(18, 16), 14)
                 add(main("Move it to ${Words.dayLong(advice.to)}") { app.change("${advice.goal.spec.name} moved to ${Words.dayLong(advice.to)}") { Actions.followEdits(it, Actions.moveEvery(it, advice.goal.id, advice.from, advice.to, advice.at), today) } }, 12)
                 add(second("Keep ${Words.dayLong(advice.from)}") { app.back() }, 8)
-            } else if (any) add(note("No weekday stands out as a problem."), 14)
+            }
         }
-        frame("Your last 2 weeks", "${Words.date(from)} to ${Words.date(today)}", body, back = app::back)
+        frame("Your week", "${Words.date(monday)} to ${Words.date(if (monday == now) today else monday.plusDays(6))}", body, back = app::back)
     }
+}
+
+/** Finds sessions by any word in their name, their goal's name or their note. */
+class FindScreen(app: MainActivity) : Screen(app) {
+    private var query = ""
+
+    override fun build(): View = ui.run {
+        val results = column()
+        fun fill() {
+            results.removeAllViews()
+            val list = planner.find(query, MOST)
+            if (query.isNotBlank() && list.isEmpty()) results.add(note("No session has these words."))
+            for (f in list) {
+                val tone = Colors.of(f.goal, state.goals)
+                val day = f.date?.let { if (it == today) "Today" else "${Words.day(it.dayOfWeek)} ${Words.dateYear(it, today)}" } ?: "No date"
+                results.add(row(dot(tone.dot), column(text("${f.goal.spec.name} ${f.number}", 16f, Weight.BOLD), if (f.title.isEmpty()) null else text(f.title, 14.5f), f.note?.let { note("Note: $it") }, gap = 2).grow(),
+                    text(if (f.done) "Done, $day" else day, 14.5f, Weight.SEMI).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(dp(84), WRAP_CONTENT) }).pad(0, 10)
+                    .tap("${f.goal.spec.name} ${f.number}, ${if (f.done) "done" else day}") { app.hideKeyboard(); f.session?.let { Sheets.session(app, it) } ?: app.show(GoalScreen(app, f.goal.id)) }, 2)
+                results.add(line())
+            }
+            if (list.size == MOST) results.add(note("These are the first $MOST. Type one more word to see fewer."), 10)
+        }
+        fill()
+        frame("Find a session", null, column(field("A topic, like joins", query) { query = it; fill() }, results.top(10)), back = app::back)
+    }
+
+    private companion object { const val MOST = 40 }
 }
 
 class PlansScreen(app: MainActivity) : Screen(app) {
