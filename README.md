@@ -1,0 +1,40 @@
+# Goal Tracker
+
+An Android app that turns a plan file into a day with set times. It alerts you before each session, and shows how far a goal's finish date moves when sessions are missed or added.
+
+- **Your plan:** a public GitHub link, an uploaded `.md` file, or pasted text. The app reads a GitHub plan again when you tap, and shows what changed before it uses it.
+- **Your day:** sleep, office, travel, sessions, habits and free time, on one screen.
+- **Finish dates:** for each goal, at the plan's pace and at your real pace.
+- **Changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
+
+It has no account and no server. Progress stays on the phone. The app reads public GitHub repos without a login and never writes to them.
+
+## Install it
+
+You need Android 8 or later.
+
+1. On the phone, open this repo's **Releases** page and download `goal-tracker.apk`. In a private repo, sign in to GitHub in the browser first.
+2. Open the file. If Android asks, allow your browser to install apps.
+3. Tap **Install**, then open Goal Tracker and allow notifications.
+
+A new version installs over the old one and keeps your progress.
+
+## Write a plan
+
+Start from [the template](docs/plan-file/template.md). [The format guide](docs/plan-file/PLAN_FORMAT.md) lists everything a plan can hold. You can also give that guide to an assistant such as Claude, together with a course outline, and ask it for a plan file. The app has a button that copies it.
+
+## Signing key
+
+Android only installs an update that is signed with the same key as the version on the phone. So the key is made once, and kept.
+
+1. Run `bash tools/make-signing-key.sh`, on your own computer or in a Codespace of this repo (**Code**, **Codespaces**, **Create codespace**). It makes two pieces of text, `SIGNING_KEY` and `SIGNING_PASSWORD`.
+2. In the repo on GitHub, open **Settings**, **Secrets and variables**, **Actions**, and add both as repository secrets.
+3. Save both in a password manager as well. Never put them in this repo.
+
+After the first release, put the certificate that the release run shows in its summary into a file named `signing-certificate.sha256`. The next releases then stop if the key is ever a different one. The certificate's number isn't secret.
+
+## Make a new version
+
+Raise `code` and `name` in `version.properties` and push to `main`. GitHub runs the tests, builds and signs the app, and puts it on the Releases page.
+
+`CLAUDE.md` explains how the code is laid out.

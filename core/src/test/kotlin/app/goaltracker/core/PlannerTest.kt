@@ -1,0 +1,374 @@
+package app.goaltracker.core
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.random.Random
+import kotlin.test.*
+
+private val FILE = """
+    # Plan: Riya
+    ## Goal: Spanish
+    - Sessions: 24
+    - Length: 45 min
+    - Days: Mon, Wed, Fri
+    - Time: 6:15 PM
+    - Start: 4 Jan 2027
+    ## Goal: Practice
+    - Sessions: 60
+    - Length: 1 h 30 min
+    - Days: Mon to Fri
+    - Time: 7 AM
+    - Start: 4 Jan 2027
+    - Needed for: Ready to apply
+    ## Goal: Course
+    - Sessions: 30
+    - Length: 2 hours
+    - Days: Tue, Thu, Sat
+    - Time: Tue, Thu 6:15 PM; Sat 4 PM
+    - Start: 4 Jan 2027
+    ## Goal: Project
+    - Sessions: 16
+    - Length: 3 h
+    - Days: weekends
+    - Time: 10 AM
+    - Start: 4 Jan 2027
+    - Needed for: ready to apply
+    ## Habit: Gym
+    - Length: 1 h
+    - Days: Mon, Wed, Fri, Sun
+    - Time: Mon, Wed, Fri 7:15 PM; Sun 6 PM
+    ## My day
+    - Sleep: 11 PM to 6:30 AM
+    - Breakfast and travel: Mon to Fri, 8:30 to 10 AM
+    - Office: Mon to Fri, 10 AM to 6 PM
+""".trimIndent()
+
+class PlannerTest {
+    private val sun3 = d(1, 3)
+    private fun d(m: Int, day: Int) = LocalDate.of(2027, m, day)
+    private fun AppState.g(name: String) = goals.first { it.spec.name == name }
+    private fun AppState.use(text: String, today: LocalDate, replaces: Int? = null, answers: Map<String, Answers> = emptyMap()) =
+        Actions.usePlan(this, today, "plan.md", SourceKind.FILE, null, PlanParser(today).parse(text), answers, replaces)
+
+    private val fresh = AppState().use(FILE, sun3)
+
+    /** Plays the days one by one and marks every session, like a person would. */
+    private fun play(s: AppState, from: LocalDate, to: LocalDate, miss: (Session) -> Boolean = { false }): AppState {
+        var st = s
+        var day = from
+        while (day <= to) {
+            for (x in Planner(st, day).sessionsOn(day)) if (x.status == null && x.at != null) st = Actions.mark(st, x, if (miss(x)) Status.MISSED else Status.DONE)
+            day = day.plusDays(1)
+        }
+        return st
+    }
+
+    private fun missTwo() = play(fresh, d(1, 4), d(1, 15)) { it.goal.spec.name == "Spanish" && it.date >= d(1, 13) }
+
+    @Test fun `finish dates of a fresh plan`() {
+        val p = Planner(fresh, sun3)
+        assertEquals(listOf(d(2, 26), d(3, 26), d(3, 13), d(2, 28)), listOf("Spanish", "Practice", "Course", "Project").map { p.forecast(fresh.g(it)).onSchedule })
+        assertEquals(d(2, 26), fresh.g("Spanish").target)
+        val m = p.milestones().single()
+        assertEquals("Ready to apply", m.name); assertEquals(d(3, 26), m.date); assertEquals(2, m.goals.size)
+    }
+
+    @Test fun `a day holds everything at its time`() {
+        val p = Planner(fresh, sun3)
+        assertEquals(listOf("Practice" to 420, "Spanish" to 1095, "Gym" to 1155), p.sessionsOn(d(1, 6)).map { it.goal.spec.name to it.at })
+        assertEquals(listOf("Sleep", "Breakfast and travel", "Office", "Sleep"), p.busyOn(d(1, 6)).map { it.name })
+        assertEquals(listOf(10 * 60, 16 * 60), p.sessionsOn(d(1, 9)).map { it.at })
+        assertEquals(2, p.sessionsOn(d(1, 6)).first { it.goal.spec.name == "Spanish" }.number)
+    }
+
+    @Test fun `two missed classes move the finish date, with the reason`() {
+        val s = missTwo()
+        val f = Planner(s, d(1, 15)).forecast(s.g("Spanish"))
+        assertEquals(4, f.done); assertEquals(6, f.recentPlanned); assertEquals(4, f.recentDone); assertEquals(20, f.left)
+        // 20 left at 3 a week from Monday 18 January: six full weeks, then Monday and Wednesday.
+        assertEquals(d(3, 3), f.onSchedule); assertEquals(5, f.daysLateOnSchedule)
+        // Two of three get done, so 20 classes take 30 places, which is ten weeks.
+        assertEquals(d(3, 26), f.atPace); assertEquals(28, f.daysLate)
+        assertEquals(d(3, 26), Planner(s, d(1, 15)).forecast(s.g("Practice")).onSchedule, "other goals don't move")
+    }
+
+    @Test fun `catching up brings the date back`() {
+        val s = missTwo()
+        val p = Planner(s, d(1, 15))
+        val options = p.catchUp(s.g("Spanish"))
+        assertEquals(listOf(CatchUp.Kind.EXTRA_SESSIONS, CatchUp.Kind.KEEP_SCHEDULE, CatchUp.Kind.KEEP_PACE), options.map { it.kind })
+        val first = options[0]
+        assertEquals(2, first.extras.size); assertEquals(d(2, 26), first.finish); assertEquals(0, first.daysLate)
+        val after = Actions.catchUp(s, s.g("Spanish").id, first)
+        val q = Planner(after, d(1, 15))
+        assertEquals(d(2, 26), q.forecast(after.g("Spanish")).onSchedule)
+        for (x in first.extras) noOverlap(q, x.date)
+        // Doing the extras clears the backlog and the doubt about the pace.
+        val done = play(after, d(1, 16), d(1, 17))
+        val f = Planner(done, d(1, 18)).forecast(done.g("Spanish"))
+        assertEquals(6, f.done); assertNull(f.atPace); assertEquals(0, f.daysLate)
+        // Undo is just the state from before.
+        assertEquals(s, after.copy(extras = s.extras, nextId = s.nextId))
+    }
+
+    @Test fun `accepting a later date moves the target only`() {
+        val s = missTwo()
+        val keep = Planner(s, d(1, 15)).catchUp(s.g("Spanish")).first { it.kind == CatchUp.Kind.KEEP_SCHEDULE }
+        val after = Actions.catchUp(s, s.g("Spanish").id, keep)
+        assertEquals(d(3, 3), after.g("Spanish").target)
+        assertEquals(0, Planner(after, d(1, 15)).forecast(after.g("Spanish")).daysLateOnSchedule)
+    }
+
+    @Test fun `extra classes make the goal finish later by the days they need`() {
+        val e = fresh.g("Spanish")
+        val after = Actions.addSessions(fresh, e.id, 3)
+        val shift = Planner(fresh, sun3).shiftsTo(Planner(after, sun3)).single()
+        assertEquals("Spanish", shift.name); assertEquals(d(2, 26), shift.before); assertEquals(d(3, 5), shift.after); assertEquals(7, shift.days)
+        assertEquals(d(2, 26), after.g("Spanish").target)
+        assertEquals(24, Actions.addSessions(after, e.id, -3).g("Spanish").total)
+        assertEquals(d(3, 26), Planner(Actions.addSessions(fresh, fresh.g("Practice").id, 0), sun3).milestones().single().date)
+        val more = Planner(fresh, sun3).shiftsTo(Planner(Actions.addSessions(fresh, fresh.g("Practice").id, 5), sun3))
+        assertEquals(listOf("Practice" to 7, "Ready to apply" to 7), more.map { it.name to it.days })
+    }
+
+    @Test fun `something that comes up pushes a session to another time or another day`() {
+        val e = Actions.addEvent(fresh, "Doctor", d(1, 6), 18 * 60, 19 * 60)
+        val s = Planner(e, sun3).sessionsOn(d(1, 6)).first { it.goal.spec.name == "Spanish" }
+        assertEquals("Doctor", s.shiftedFor); assertNotNull(s.at); assertTrue(s.at!! >= 19 * 60)
+        noOverlap(Planner(e, sun3), d(1, 6))
+        assertEquals(emptyList(), Planner(fresh, sun3).shiftsTo(Planner(e, sun3)))
+        // A whole evening gone: the class doesn't fit, so the finish date moves by one class.
+        val full = Actions.addEvent(fresh, "Wedding", d(1, 6), 18 * 60, 23 * 60)
+        val p = Planner(full, sun3)
+        val lost = p.sessionsOn(d(1, 6)).first { it.goal.spec.name == "Spanish" }
+        assertNull(lost.at); assertEquals("Wedding", lost.shiftedFor); assertNull(lost.number)
+        assertEquals(listOf("Spanish" to 3), Planner(fresh, sun3).shiftsTo(p).map { it.name to it.days })
+    }
+
+    @Test fun `a day off moves every goal of that weekday`() {
+        val s = Actions.dayOff(fresh, d(1, 6), true)
+        assertEquals(setOf("Spanish", "Practice", "Ready to apply"), Planner(fresh, sun3).shiftsTo(Planner(s, sun3)).map { it.name }.toSet())
+        assertEquals(emptyList(), Planner(s, sun3).sessionsOn(d(1, 6)))
+        assertEquals(fresh, Actions.dayOff(s, d(1, 6), false))
+    }
+
+    @Test fun `moving one session keeps the count, moving every one changes the weekday`() {
+        val e = fresh.g("Spanish")
+        val one = Actions.move(fresh, "${e.id}|2027-01-08", d(1, 9), 14 * 60)
+        val p = Planner(one, sun3)
+        assertTrue(p.sessionsOn(d(1, 8)).none { it.goal.id == e.id }); assertEquals(840, p.sessionsOn(d(1, 9)).first { it.goal.id == e.id }.at)
+        assertEquals(d(2, 26), p.forecast(one.g("Spanish")).onSchedule)
+        val all = Actions.moveEvery(fresh, e.id, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, 14 * 60)
+        assertEquals(d(2, 27), Planner(all, sun3).forecast(all.g("Spanish")).onSchedule)
+        assertEquals(1095, all.g("Spanish").timeOn(DayOfWeek.MONDAY)); assertEquals(840, all.g("Spanish").timeOn(DayOfWeek.SATURDAY))
+    }
+
+    @Test fun `changing the days on purpose moves the target too`() {
+        val s = missTwo()
+        val e = Actions.followEdits(s, Actions.editGoal(s, s.g("Spanish").id, Field.DAYS) { it.copy(days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)) }, d(1, 15))
+        val f = Planner(e, d(1, 15)).forecast(e.g("Spanish"))
+        assertEquals(d(3, 26), f.onSchedule); assertEquals(5, f.daysLateOnSchedule, "late by the two missed classes, as before")
+        assertEquals(s.g("Practice"), e.g("Practice"))
+    }
+
+    @Test fun `days nobody marked count as not done and can be marked later`() {
+        val p = Planner(fresh, d(1, 12))
+        assertTrue(p.unmarked().isNotEmpty())
+        assertEquals(0, p.forecast(fresh.g("Spanish")).done); assertTrue(p.forecast(fresh.g("Practice")).neverAtPace)
+        val late = p.unmarked().first { it.goal.spec.name == "Spanish" }
+        val s = Actions.mark(fresh, late, Status.DONE)
+        assertEquals(1, Planner(s, d(1, 12)).forecast(s.g("Spanish")).done)
+    }
+
+    @Test fun `short version keeps the habit but not the count`() {
+        val x = Planner(fresh, d(1, 4)).sessionsOn(d(1, 4)).first { it.goal.spec.name == "Spanish" }
+        val s = Actions.mark(fresh, x, Status.SHORT)
+        val f = Planner(s, d(1, 4)).forecast(s.g("Spanish"))
+        assertEquals(0, f.done); assertEquals(d(3, 1), f.onSchedule)
+        assertEquals(fresh, Actions.unmark(s, x.slot))
+    }
+
+    @Test fun `one more session today counts once`() {
+        val s = Actions.didOneMore(fresh, fresh.g("Spanish").id, d(1, 5), 20 * 60)
+        val f = Planner(s, d(1, 5)).forecast(s.g("Spanish"))
+        assertEquals(1, f.done)
+        val again = Planner(s, d(1, 5)).sessionsOn(d(1, 5)).first { it.goal.spec.name == "Spanish" }
+        assertEquals(Status.DONE, again.status); assertEquals(1, again.number)
+    }
+
+    @Test fun `reading a changed plan keeps marks and shows what moved`() {
+        val s = play(fresh, d(1, 4), d(1, 8))
+        val longer = FILE.replace("- Sessions: 60", "- Sessions: 65")
+        val after = s.use(longer, d(1, 9), replaces = s.plans.single().id)
+        assertEquals(s.marks, after.marks)
+        val c = Actions.changes(s, after, s.plans.single().id, d(1, 9)).single()
+        assertEquals("Practice", c.goal); assertEquals(listOf("60 sessions are now 65"), c.notes); assertEquals(d(3, 26), c.before); assertEquals(d(4, 2), c.after)
+        assertEquals(d(4, 2), after.g("Practice").target)
+        assertEquals(emptyList(), Actions.changes(s, s.use(FILE, d(1, 9), replaces = s.plans.single().id), s.plans.single().id, d(1, 9)))
+    }
+
+    @Test fun `a goal that leaves the plan and returns keeps its marks`() {
+        val id = fresh.plans.single().id
+        val s = play(fresh, d(1, 4), d(1, 8))
+        val without = s.use(FILE.replace("## Goal: Spanish", "## Spanish notes").replaceFirst("- Sessions: 24\n- Length: 45 min\n- Days: Mon, Wed, Fri\n", ""), d(1, 9), id)
+        assertTrue(without.g("Spanish").gone); assertTrue(Planner(without, d(1, 9)).sessionsOn(d(1, 11)).none { it.goal.spec.name == "Spanish" })
+        assertEquals(PlanChange.Kind.REMOVED, Actions.changes(s, without, id, d(1, 9)).single().kind)
+        val back = without.use(FILE, d(1, 9), id)
+        assertEquals(3, Planner(back, d(1, 9)).forecast(back.g("Spanish")).done)
+    }
+
+    @Test fun `done sessions follow their names when the plan is reordered`() {
+        val a = "## Goal: C\n- Length: 1h\n- Days: daily\n### Sessions\n1. One\n2. Two\n3. Three"
+        val s0 = AppState().use(a, d(1, 4))
+        val s = play(s0, d(1, 4), d(1, 5))
+        val b = "## Goal: C\n- Length: 1h\n- Days: daily\n### Sessions\n1. New\n2. One\n3. Two\n4. Three"
+        val after = s.use(b, d(1, 6), s.plans.single().id)
+        assertEquals(setOf(2, 3), after.doneNumbers(after.g("C")))
+        assertEquals(listOf("New", "Three"), (6..7).map { Planner(after, d(1, 6)).sessionsOn(d(1, it)).single().title })
+    }
+
+    @Test fun `changes made by hand survive a refresh`() {
+        val id = fresh.g("Spanish").id
+        val s = Actions.editGoal(fresh, id, Field.TIME) { it.copy(at = 20 * 60, atByDay = emptyMap()) }
+        val after = s.use(FILE.replace("- Sessions: 24", "- Sessions: 26"), sun3, s.plans.single().id)
+        assertEquals(1200, after.g("Spanish").spec.at); assertEquals(26, after.g("Spanish").total)
+    }
+
+    @Test fun `answers fill what the file left out and are remembered`() {
+        val text = "## Goal: SQL\n- Length: 1 h"
+        val s = AppState().use(text, sun3, answers = mapOf("sql" to Answers(total = 10, days = setOf(DayOfWeek.MONDAY), doneSoFar = 4)))
+        assertEquals(6, Planner(s, sun3).forecast(s.g("SQL")).left)
+        assertEquals(d(2, 8), s.g("SQL").target)
+        val again = s.use(text, sun3, s.plans.single().id)
+        assertEquals(10, again.g("SQL").total); assertEquals(4, again.g("SQL").spec.doneAlready.size)
+    }
+
+    @Test fun `three a week picks spread days with room`() {
+        val s = AppState().use("## Goal: A\n- Sessions: 9\n- Length: 2 h\n- Days: 3 a week\n- Time: evening\n## My day\n- Office: Mon to Fri, 9 AM to 6 PM", sun3)
+        val days = s.g("A").days
+        assertEquals(3, days.size); assertTrue(days.any { it >= DayOfWeek.SATURDAY })
+        assertNotNull(s.g("A").target)
+    }
+
+    @Test fun `the app picks a free time and never one inside fixed hours`() {
+        val s = AppState().use("## Goal: A\n- Sessions: 5\n- Length: 1 h\n- Days: Mon to Fri\n- Time: evening\n## Goal: B\n- Sessions: 5\n- Length: 1 h\n- Days: Mon to Fri\n- Time: evening\n## My day\n- Office: Mon to Fri, 10 AM to 6 PM", sun3)
+        assertEquals(listOf(18 * 60 + 15, 19 * 60 + 30), Planner(s, sun3).sessionsOn(d(1, 4)).map { it.at })
+    }
+
+    @Test fun `free time is kept free`() {
+        val s = AppState().use("## Goal: A\n- Sessions: 5\n- Length: 3 h\n- Days: Mon\n- Time: any\n## My day\n- Office: Mon to Fri, 8 AM to 8 PM\n- Free time: 2 h", sun3)
+        val x = Planner(s, sun3).sessionsOn(d(1, 4)).single()
+        assertNull(x.at, "12 h office, 7.5 h sleep and 3 h study leave 1.5 h, less than 2")
+        assertNull(Planner(s, sun3).forecast(s.g("A")).onSchedule)
+    }
+
+    @Test fun `advice names the weekday that keeps going wrong`() {
+        val s = play(fresh, d(1, 4), d(1, 17)) { it.goal.spec.name == "Spanish" && it.date.dayOfWeek == DayOfWeek.FRIDAY }
+        val a = Planner(s, d(1, 18)).advice()!!
+        assertEquals(DayOfWeek.FRIDAY, a.from); assertEquals(2, a.missed); assertTrue(a.to !in s.g("Spanish").days)
+        assertNull(Planner(play(fresh, d(1, 4), d(1, 17)), d(1, 18)).advice())
+    }
+
+    @Test fun `alerts come before each session and stop once it is marked`() {
+        val now = d(1, 4).atTime(6, 0)
+        val a = Alerts.upcoming(Planner(fresh, d(1, 4)), now)
+        assertEquals(d(1, 4).atTime(6, 50), a.first().time); assertEquals("Practice 1 starts in 10 minutes", a.first().title)
+        assertTrue(a.zipWithNext().all { (x, y) -> x.time <= y.time }); assertTrue(a.all { it.time > now }); assertTrue(a.size <= 121)
+        assertEquals(Alert.Kind.REOPEN, a.last().kind); assertEquals(a.size, a.map { it.key }.toSet().size)
+        val s = Actions.mark(fresh, Planner(fresh, d(1, 4)).sessionsOn(d(1, 4)).first(), Status.DONE)
+        assertTrue(Alerts.upcoming(Planner(s, d(1, 4)), now).none { it.slot == "${fresh.g("Practice").id}|2027-01-04" })
+    }
+
+    @Test fun `a missed session brings up its backup plan`() {
+        val e = fresh.g("Spanish").id
+        val s0 = Actions.editGoal(fresh, e, Field.BACKUP) { it.copy(backup = Times.backup("15 min at 9 PM")) }
+        val x = Planner(s0, d(1, 4)).sessionsOn(d(1, 4)).first { it.goal.id == e }
+        val now = d(1, 4).atTime(18, 20)
+        fun backups(s: AppState) = Alerts.upcoming(Planner(s, d(1, 4)), now).filter { it.kind == Alert.Kind.BACKUP }
+        assertEquals(0, backups(s0).size)
+        assertEquals(listOf(d(1, 4).atTime(21, 0)), backups(Actions.mark(s0, x, Status.MISSED)).map { it.time })
+        assertEquals(0, backups(Actions.mark(s0, x, Status.SHORT)).size)
+        assertEquals(15, Alerts.upcoming(Planner(s0, d(1, 4)), now.minusHours(1)).first { it.slot == x.slot }.shortMinutes)
+    }
+
+    @Test fun `short tests come back`() {
+        val x = Planner(fresh, d(1, 4)).sessionsOn(d(1, 4)).first()
+        val s = Actions.planTests(Actions.mark(fresh, x, Status.DONE), x.slot, Actions.Recall.SOME, d(1, 4))
+        assertEquals(listOf(d(1, 7), d(1, 21)), s.tests.map { it.date })
+        assertEquals(0, Planner(s, d(1, 6)).testsDue().size)
+        val due = Planner(s, d(1, 7)).testsDue().single()
+        assertEquals(0, Planner(Actions.testDone(s, due), d(1, 7)).testsDue().size)
+        assertEquals(emptyList(), Actions.unmark(s, x.slot).tests)
+    }
+
+    @Test fun `everything survives saving and loading`() {
+        var s = missTwo()
+        s = Actions.catchUp(s, s.g("Spanish").id, Planner(s, d(1, 15)).catchUp(s.g("Spanish")).first())
+        s = Actions.addEvent(Actions.addSessions(Actions.dayOff(s, d(2, 1), true), s.g("Course").id, 2), "Doctor", d(1, 20), 600, 700)
+        s = Actions.move(s, "${s.g("Course").id}|2027-01-19", d(1, 24), null)
+        s = Actions.editGoal(s, s.g("Gym").id, Field.BACKUP) { it.copy(backup = Backup("walk 20 min", 20, null)) }
+        s = Actions.planTests(s, s.marks.values.first { it.number != null && it.status == Status.DONE }.slot, Actions.Recall.MOST, d(1, 15)).copy(setUp = true)
+        assertEquals(s, StateJson.read(StateJson.write(s)))
+        assertFailsWith<IllegalArgumentException> { StateJson.read("{}") }
+        assertFailsWith<IllegalArgumentException> { StateJson.read("hello") }
+        assertFailsWith<IllegalArgumentException> { StateJson.read(StateJson.write(s).replace("\"version\":1", "\"version\":2")) }
+    }
+
+    @Test fun `removing a plan leaves nothing behind`() {
+        val s = Actions.removePlan(missTwo(), fresh.plans.single().id)
+        assertEquals(0, s.goals.size + s.marks.size + s.plans.size + s.extras.size + s.tests.size)
+    }
+
+    /** Random weeks: whatever happens, the rules below hold every day. */
+    @Test fun `random histories never break the rules`() {
+        repeat(60) { seed ->
+            val r = Random(seed)
+            var s = fresh
+            var day = d(1, 4)
+            repeat(40) {
+                val p = Planner(s, day)
+                noOverlap(p, day)
+                for (g in s.goals.filter { !it.isHabit }) {
+                    val f = p.forecast(g)
+                    assertEquals(f.total, f.done + f.left)
+                    if (!f.finished && f.onSchedule != null) {
+                        assertEquals(g.total, p.doneBy(g, f.onSchedule), "everything is done on the finish date")
+                        assertTrue(p.doneBy(g, f.onSchedule.minusDays(1)) < g.total, "and not a day earlier")
+                        f.atPace?.let { assertTrue(it >= f.onSchedule) }
+                        for (c in p.catchUp(g)) if (c.kind == CatchUp.Kind.EXTRA_SESSIONS) assertTrue(c.finish!! < f.onSchedule)
+                    }
+                }
+                when (r.nextInt(12)) {
+                    0 -> s = Actions.addEvent(s, "Busy", day.plusDays(r.nextLong(0, 5)), 17 * 60, (18..23).random(r) * 60)
+                    1 -> s = Actions.addSessions(s, s.goals.random(r).id, r.nextInt(-2, 4))
+                    2 -> s = Actions.dayOff(s, day.plusDays(r.nextLong(1, 9)), true)
+                    3 -> s.goals.random(r).let { g -> p.catchUp(g).randomOrNull(r)?.let { c -> s = Actions.catchUp(s, g.id, c) } }
+                    4 -> p.sessionsOn(day.plusDays(2)).filter { it.status == null }.randomOrNull(r)?.let { x -> s = Actions.move(s, x.slot, day.plusDays(r.nextLong(0, 6)), null) }
+                }
+                for (x in Planner(s, day).sessionsOn(day)) if (x.status == null && x.at != null) when (r.nextInt(4)) {
+                    0 -> s = Actions.mark(s, x, Status.MISSED)
+                    1 -> Unit
+                    else -> s = Actions.mark(s, x, Status.DONE)
+                }
+                for (g in s.goals) { val n = s.marks.values.filter { it.goalId == g.id && it.status == Status.DONE }.mapNotNull { it.number }; assertEquals(n.size, n.toSet().size, "no session is done twice") }
+                assertEquals(s, StateJson.read(StateJson.write(s)))
+                day = day.plusDays(1)
+            }
+        }
+    }
+
+    private fun noOverlap(p: Planner, date: LocalDate) {
+        val s = p.sessionsOn(date).filter { it.at != null && it.status != Status.MISSED }.sortedBy { it.at }
+        for ((a, b) in s.zipWithNext()) assertTrue(a.end!! <= b.at!!, "$date: ${a.goal.spec.name} runs into ${b.goal.spec.name}")
+        for (x in s.filter { it.status == null }) for (b in p.busyOn(date)) assertTrue(x.end!! <= b.from || x.at!! >= b.to, "$date: ${x.goal.spec.name} is inside ${b.name}")
+    }
+
+    @Test fun `ten years of sessions still work out quickly`() {
+        val s = AppState().use((1..12).joinToString("\n") { "## Goal: G$it\n- Sessions: 400\n- Length: 30 min\n- Days: 2 a week\n" }, sun3)
+        val t = System.nanoTime()
+        Planner(s, sun3).forecast(s.goals.first())
+        assertTrue((System.nanoTime() - t) / 1_000_000 < 3000)
+        assertTrue(ChronoUnit.DAYS.between(sun3, s.goals.first().target) > 1300)
+    }
+}

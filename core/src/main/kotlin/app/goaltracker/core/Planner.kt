@@ -1,0 +1,287 @@
+package app.goaltracker.core
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/** One session on a day, with its number in the goal and what happened to it. */
+data class Session(
+    val slot: String,
+    val goal: Goal,
+    val date: LocalDate,
+    /** Null when nothing was free that day. Such a session doesn't count towards the finish date. */
+    val at: Int?,
+    val length: Int,
+    val number: Int?,
+    val title: String?,
+    val status: Status?,
+    val extra: Boolean = false,
+    val shiftedFor: String? = null,
+) {
+    val end: Int? get() = at?.plus(length)
+}
+
+data class Forecast(
+    val goal: Goal,
+    val done: Int,
+    val total: Int,
+    /** Finish date if every session from now on is done. Null when the days never add up. */
+    val onSchedule: LocalDate?,
+    /** Finish date at the pace of the last four weeks. Null when there is no reason to doubt the schedule. */
+    val atPace: LocalDate?,
+    /** Of the sessions planned in the last four weeks: how many were planned, and how many got done. */
+    val recentPlanned: Int,
+    val recentDone: Int,
+    val neverAtPace: Boolean,
+) {
+    val left: Int get() = total - done
+    val finished: Boolean get() = total > 0 && left <= 0
+    val expected: LocalDate? get() = if (neverAtPace) null else atPace ?: onSchedule
+    /** Days the expected finish is after the date the person is working towards. */
+    val daysLate: Int get() = daysBetween(goal.target, expected)
+    val daysLateOnSchedule: Int get() = daysBetween(goal.target, onSchedule)
+    private fun daysBetween(a: LocalDate?, b: LocalDate?) = if (a == null || b == null) 0 else maxOf(0, ChronoUnit.DAYS.between(a, b).toInt())
+}
+
+data class Milestone(val name: String, val goals: List<Goal>, val date: LocalDate?)
+
+/** How one change moves one finish date. Negative days mean earlier. */
+data class Shift(val name: String, val before: LocalDate?, val after: LocalDate?, val isMilestone: Boolean = false) {
+    val days: Int? get() = if (before == null || after == null) null else ChronoUnit.DAYS.between(before, after).toInt()
+}
+
+/** One way to deal with missed sessions. */
+data class CatchUp(val kind: Kind, val extras: List<Extra>, val finish: LocalDate?, val daysLate: Int) {
+    enum class Kind { EXTRA_SESSIONS, KEEP_SCHEDULE, KEEP_PACE }
+}
+
+/**
+ * Works out the whole schedule from one [AppState]: it walks forward day by day, puts every session
+ * around the fixed hours, and counts each goal down to its finish date.
+ */
+class Planner(val state: AppState, val today: LocalDate) {
+
+    private val layout = DayLayout(state.settings, state.events)
+    private val active = state.goals.filter { it.active && it.days.isNotEmpty() || it.active && hasLooseSlots(it) }
+    private val done = state.goals.associate { it.id to state.doneNumbers(it) }
+    private val movesByDate = state.moves.values.groupBy { it.date }
+    private val days = sortedMapOf<LocalDate, List<Session>>()
+    private val finish = HashMap<Int, LocalDate>()
+    private val regular = HashMap<Int, MutableList<LocalDate>>()
+
+    init { walk() }
+
+    private fun hasLooseSlots(g: Goal) = state.extras.any { it.goalId == g.id } || state.moves.keys.any { it.startsWith("${g.id}|") }
+
+    // ---- places in the schedule ----
+
+    /** The unmarked places a goal has on a date, before they get a time. */
+    private fun slotsOn(g: Goal, date: LocalDate): List<Slot> = buildList {
+        val id = "${g.id}|$date"
+        if (isRegular(g, date) && id !in state.moves) add(Slot(id, g.id, date, g.timeOn(date.dayOfWeek), g.spec.part, g.length))
+        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) add(Slot(m.slot, g.id, date, m.at, g.spec.part, m.length ?: g.length, 'x' in m.slot))
+        for (x in state.extras) if (x.goalId == g.id && x.date == date && x.slot !in state.moves) add(Slot(x.slot, g.id, date, x.at, g.spec.part, g.length, true))
+    }
+
+    private fun isRegular(g: Goal, date: LocalDate) =
+        date >= g.since && (g.spec.start == null || date >= g.spec.start) && date.dayOfWeek in g.days && date !in state.settings.daysOff
+
+    private fun walk() {
+        val undone = active.associate { g -> g.id to ArrayDeque(if (g.isHabit) emptyList() else (1..g.total).filter { it !in done.getValue(g.id) }) }
+        val horizon = today.plusDays(HABIT_DAYS)
+        val limit = today.plusDays(MAX_DAYS)
+        var date = today
+        while (date <= limit) {
+            val open = active.filter { it.isHabit || undone.getValue(it.id).isNotEmpty() }
+            if (date > horizon && open.none { !it.isHabit }) break
+            val marked = markedOn(date)
+            val slots = open.flatMap { slotsOn(it, date) }.filter { it.id !in state.marks }
+            val taken = marked.mapNotNull { m -> m.at?.takeIf { m.status != Status.MISSED }?.let { DayLayout.Busy(it, it + m.length, "", DayLayout.Kind.SESSION) } }
+            val placed = layout.place(date, slots, taken)
+            // Session numbers follow the clock, so an earlier session gets the earlier number.
+            val sessions = placed.sortedBy { it.at ?: Int.MAX_VALUE }.map { p ->
+                val g = open.first { it.id == p.slot.goalId }
+                val queue = undone.getValue(g.id)
+                val number = if (g.isHabit || p.at == null) null else queue.removeFirstOrNull()
+                if (!g.isHabit && p.at != null && number == null) return@map null
+                if (number != null && queue.isEmpty()) finish[g.id] = date
+                if (p.at != null) regular.getOrPut(g.id) { mutableListOf() } += date
+                Session(p.slot.id, g, date, p.at, p.slot.length, number, number?.let(g::title), null, p.slot.extra, p.shiftedFor)
+            }.filterNotNull()
+            if (sessions.isNotEmpty() || marked.isNotEmpty()) days[date] = order(marked + sessions)
+            date = date.plusDays(1)
+        }
+    }
+
+    private fun markedOn(date: LocalDate): List<Session> = state.marks.values.filter { it.date == date }.mapNotNull { m ->
+        state.goal(m.goalId)?.let { Session(m.slot, it, date, m.at, m.length, m.number, m.title, m.status, m.extra) }
+    }
+
+    private fun order(s: List<Session>) = s.sortedBy { it.at ?: Int.MAX_VALUE }
+
+    // ---- what a day looks like ----
+
+    fun sessionsOn(date: LocalDate): List<Session> = if (date >= today) days[date].orEmpty() else {
+        val open = active.flatMap { slotsOn(it, date) }.filter { it.id !in state.marks }
+        val placed = layout.place(date, open)
+        order(markedOn(date) + placed.map { p -> Session(p.slot.id, state.goal(p.slot.goalId)!!, date, p.at, p.slot.length, null, null, null, p.slot.extra, p.shiftedFor) })
+    }
+
+    fun busyOn(date: LocalDate): List<DayLayout.Busy> = layout.busy(date)
+
+    /** Past sessions that nobody marked, newest first. */
+    fun unmarked(back: Int = 14): List<Session> =
+        (1..back).flatMap { n -> sessionsOn(today.minusDays(n.toLong())).filter { it.status == null && it.at != null } }
+
+    fun testsDue(): List<ShortTest> = if (!state.settings.shortTests) emptyList() else state.tests.filter { !it.done && it.date <= today && state.goal(it.goalId)?.active == true }
+
+    // ---- finish dates ----
+
+    fun forecast(goal: Goal): Forecast {
+        val doneCount = done.getValue(goal.id).count { it <= goal.total }
+        val (planned, did) = recent(goal)
+        val sched = finish[goal.id]
+        val left = goal.total - doneCount
+        var pace: LocalDate? = null
+        var never = false
+        if (!goal.isHabit && left > 0 && planned >= MIN_SESSIONS_FOR_PACE && did < planned) {
+            if (did == 0) never = true else {
+                pace = paceDate(goal, left, did, planned)
+                never = pace == null
+            }
+        }
+        return Forecast(goal, doneCount, goal.total, sched, pace, planned, did, never)
+    }
+
+    /** Planned and done in the last four weeks. Extra sessions count as done but not as planned. */
+    fun recent(goal: Goal, daysBack: Int = 27): Pair<Int, Int> {
+        val from = maxOf(today.minusDays(daysBack.toLong()), goal.since, goal.spec.start ?: goal.since)
+        var planned = 0
+        var did = 0
+        for (m in state.marks.values) if (m.goalId == goal.id && m.date in from..today) {
+            if (!m.extra) planned++
+            if (m.status == Status.DONE) did++
+        }
+        var d = from
+        while (d < today) {
+            planned += slotsOn(goal, d).count { it.id !in state.marks && !it.extra }
+            d = d.plusDays(1)
+        }
+        return planned to did
+    }
+
+    /** Each future session counts for the share that really gets done. */
+    private fun paceDate(goal: Goal, left: Int, did: Int, planned: Int): LocalDate? {
+        val known = regular[goal.id].orEmpty()
+        var credit = 0L
+        for (d in known) { credit += did; if (credit >= left.toLong() * planned) return d }
+        var d = (known.lastOrNull() ?: today).plusDays(1)
+        val limit = today.plusDays(MAX_DAYS)
+        while (d <= limit) {
+            if (isRegular(goal, d)) { credit += did; if (credit >= left.toLong() * planned) return d }
+            d = d.plusDays(1)
+        }
+        return null
+    }
+
+    fun milestones(): List<Milestone> = active.filter { !it.isHabit && it.spec.milestone != null }
+        .groupBy { it.spec.milestone!!.trim().lowercase() }.values.map { gs ->
+            val open = gs.map(::forecast).filter { !it.finished }
+            val date = if (open.any { it.expected == null }) null else open.maxOfOrNull { it.expected!! }
+            Milestone(gs.first().spec.milestone!!.trim(), gs, date)
+        }
+
+    /** Sessions of the goal that are done by the date if the schedule holds. */
+    fun doneBy(goal: Goal, date: LocalDate): Int =
+        minOf(goal.total, done.getValue(goal.id).count { it <= goal.total } + days.subMap(today, date.plusDays(1)).values.sumOf { l -> l.count { it.goal.id == goal.id && it.status == null && it.number != null } })
+
+    // ---- catching up ----
+
+    fun catchUp(goal: Goal): List<CatchUp> {
+        val f = forecast(goal)
+        val target = goal.target ?: return emptyList()
+        if (goal.isHabit || f.finished) return emptyList()
+        val out = mutableListOf<CatchUp>()
+        val behind = f.left - (doneBy(goal, target) - f.done)
+        if (behind > 0) {
+            val extras = findExtras(goal, minOf(behind, MOST_EXTRAS), target)
+            if (extras.isNotEmpty()) {
+                val end = Planner(state.copy(extras = state.extras + extras, nextId = state.nextId + extras.size), today).forecast(goal).onSchedule
+                if (end != null && (f.onSchedule == null || end < f.onSchedule)) out += CatchUp(CatchUp.Kind.EXTRA_SESSIONS, extras, end, late(target, end))
+            }
+        }
+        if (f.onSchedule != null) out += CatchUp(CatchUp.Kind.KEEP_SCHEDULE, emptyList(), f.onSchedule, late(target, f.onSchedule))
+        if (f.atPace != null && f.atPace != f.onSchedule) out += CatchUp(CatchUp.Kind.KEEP_PACE, emptyList(), f.atPace, late(target, f.atPace))
+        return out
+    }
+
+    private fun late(a: LocalDate, b: LocalDate) = maxOf(0, ChronoUnit.DAYS.between(a, b).toInt())
+
+    /** Free time in the next two weeks: days without this goal first, then the days with most room. */
+    private fun findExtras(goal: Goal, need: Int, target: LocalDate): List<Extra> {
+        data class Option(val date: LocalDate, val at: Int, val same: Boolean, val room: Int)
+        val options = mutableListOf<Option>()
+        for (n in 1..14) {
+            val d = today.plusDays(n.toLong())
+            if (d > target || d in state.settings.daysOff) continue
+            val here = sessionsOn(d)
+            val busy = layout.busy(d) + here.mapNotNull { s -> s.at?.let { DayLayout.Busy(it, it + s.length, "", DayLayout.Kind.SESSION) } }
+            val at = layout.free(busy, goal.length, DayPart.ANY.let { if (d.dayOfWeek >= DayOfWeek.SATURDAY) DayPart.AFTERNOON else it }) ?: continue
+            options += Option(d, at, here.any { it.goal.id == goal.id }, DayLayout.DAY - DayLayout.merge(busy).sumOf { it.to - it.from })
+        }
+        val week = options.filter { it.date <= today.plusDays(7) }
+        val pool = (if (week.count { !it.same } >= need) week else options).sortedWith(compareBy({ it.same }, { -it.room }, { it.date }))
+        return pool.take(need).sortedBy { it.date }.mapIndexed { i, o -> Extra(state.nextId + i, goal.id, o.date, o.at) }
+    }
+
+    /** What a change does to every finish date. */
+    fun shiftsTo(after: Planner): List<Shift> {
+        val goals = state.goals.filter { !it.isHabit }.mapNotNull { g ->
+            val b = if (g.active) forecast(g).onSchedule else null
+            val a = after.state.goal(g.id)?.takeIf { it.active }?.let { after.forecast(it).onSchedule }
+            if (a == b || (a == null && after.state.goal(g.id)?.active != true)) null else Shift(g.spec.name, b, a)
+        }
+        val old = milestones().associateBy { it.name.lowercase() }
+        val stones = after.milestones().mapNotNull { m -> old[m.name.lowercase()]?.takeIf { it.date != m.date }?.let { Shift(m.name, it.date, m.date, true) } }
+        return goals + stones
+    }
+
+    // ---- looking back ----
+
+    data class Advice(val goal: Goal, val from: DayOfWeek, val to: DayOfWeek, val at: Int?, val missed: Int, val planned: Int)
+
+    /** A weekday that keeps going wrong, with a day that has room. Needs two misses to speak up. */
+    fun advice(): Advice? {
+        var best: Advice? = null
+        for (g in active) {
+            for (day in g.days) {
+                var planned = 0
+                var missed = 0
+                for (n in 1L..28L) {
+                    val d = today.minusDays(n)
+                    if (d.dayOfWeek != day || d < g.since) continue
+                    val s = sessionsOn(d).firstOrNull { it.goal.id == g.id && !it.extra } ?: continue
+                    planned++
+                    if (s.status != Status.DONE) missed++
+                }
+                if (missed < 2 || missed * 2 < planned) continue
+                val next = (1L..7L).map { today.plusDays(it) }.filter { it.dayOfWeek !in g.days && it !in state.settings.daysOff }
+                val to = next.mapNotNull { d ->
+                    val busy = layout.busy(d) + sessionsOn(d).mapNotNull { s -> s.at?.let { DayLayout.Busy(it, it + s.length, "", DayLayout.Kind.SESSION) } }
+                    layout.free(busy, g.length, DayPart.ANY)?.let { Triple(d.dayOfWeek, it, DayLayout.merge(busy).sumOf { b -> b.to - b.from }) }
+                }.minByOrNull { it.third } ?: continue
+                if (best == null || missed > best.missed) best = Advice(g, day, to.first, to.second, missed, planned)
+            }
+        }
+        return best
+    }
+
+    companion object {
+        private const val HABIT_DAYS = 70L
+        private const val MAX_DAYS = 365L * 5
+        const val MIN_SESSIONS_FOR_PACE = 3
+
+        /** More than this at once is a plan nobody keeps. */
+        private const val MOST_EXTRAS = 5
+    }
+}

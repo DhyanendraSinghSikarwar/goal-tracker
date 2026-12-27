@@ -1,0 +1,58 @@
+package app.goaltracker.core
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** One notification. [key] stays the same when the schedule is worked out again. */
+data class Alert(
+    val key: String,
+    val kind: Kind,
+    val time: LocalDateTime,
+    val title: String,
+    val text: String,
+    val slot: String? = null,
+    val shortMinutes: Int? = null,
+) {
+    enum class Kind { START, ASK, BACKUP, REVIEW, REOPEN }
+}
+
+object Alerts {
+    /** Alerts for the next [days] days, soonest first. The app sets them again whenever something changes. */
+    fun upcoming(planner: Planner, now: LocalDateTime, days: Int = 14, max: Int = 120): List<Alert> {
+        val set = planner.state.settings
+        val out = mutableListOf<Alert>()
+        for (n in 0L until days) {
+            val date = now.toLocalDate().plusDays(n)
+            for (s in planner.sessionsOn(date)) {
+                val at = s.at ?: continue
+                val name = label(s)
+                val start = date.atStartOfDay().plusMinutes(at.toLong())
+                val backup = s.goal.spec.backup
+                if (s.status == Status.MISSED && backup?.at != null) {
+                    out += Alert("backup|${s.slot}", Alert.Kind.BACKUP, date.atStartOfDay().plusMinutes(backup.at.toLong()), "Your backup plan for ${s.goal.spec.name}", backup.text, s.slot, backup.length)
+                }
+                if (s.status != null) continue
+                out += Alert(
+                    "start|${s.slot}", Alert.Kind.START, start.minusMinutes(set.alertMinutes.toLong()),
+                    if (set.alertMinutes == 0) "$name starts now" else "$name starts in ${set.alertMinutes} minutes",
+                    listOfNotNull("${Words.time(at)} to ${Words.time(at + s.length)}", s.title).joinToString(". "),
+                    s.slot, backup?.length,
+                )
+                if (set.askAfter) out += Alert(
+                    "ask|${s.slot}", Alert.Kind.ASK, start.plusMinutes(s.length.toLong()), "Did you do $name?",
+                    "Your finish date depends on it.", s.slot,
+                )
+            }
+            if (date.dayOfWeek == DayOfWeek.SUNDAY && planner.state.goals.any { it.active }) {
+                out += Alert("review|$date", Alert.Kind.REVIEW, date.atTime(20, 0), "Look back at your week", "It takes 5 minutes.")
+            }
+        }
+        val soon = out.filter { it.time > now }.sortedBy { it.time }.take(max)
+        // Alerts are only planned for two weeks. Say so before they run out.
+        val last = soon.lastOrNull()?.time ?: return soon
+        return soon + Alert("reopen", Alert.Kind.REOPEN, last, "Open the app to keep your alerts", "Alerts are planned two weeks ahead.")
+    }
+
+    fun label(s: Session): String = if (s.number == null) s.goal.spec.name else "${s.goal.spec.name} ${s.number}"
+}

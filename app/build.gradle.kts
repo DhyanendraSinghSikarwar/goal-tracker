@@ -1,0 +1,66 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val version = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+
+// The signing key never lives in the repo. The release workflow passes it in through these variables.
+val keyFile: String? = System.getenv("SIGNING_KEY_FILE")
+
+android {
+    namespace = "app.goaltracker.planner"
+    compileSdk = 35
+
+    defaultConfig {
+        // Never change the id: phones would treat it as another app and lose the progress.
+        applicationId = "app.goaltracker.planner"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = version.getProperty("code").toInt()
+        versionName = version.getProperty("name")
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+    }
+
+    signingConfigs {
+        if (keyFile != null) create("release") {
+            storeFile = file(keyFile)
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "goaltracker"
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("SIGNING_STORE_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release {
+            isMinifyEnabled = false
+            // No key, no signed build. The release workflow stops before it gets here without one.
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    // The plan guide and the template in docs are the ones inside the app, so they can't drift apart.
+    sourceSets["main"].assets.srcDir(rootProject.file("docs/plan-file"))
+    sourceSets["test"].resources.srcDir("src/test/resources")
+
+    testOptions.unitTests.isIncludeAndroidResources = true
+    lint { abortOnError = true; warningsAsErrors = false }
+    packaging { resources.excludes += "META-INF/*.kotlin_module" }
+}
+
+dependencies {
+    implementation(project(":core"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+}

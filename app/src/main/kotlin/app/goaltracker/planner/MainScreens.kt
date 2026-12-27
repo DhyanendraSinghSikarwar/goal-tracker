@@ -1,0 +1,391 @@
+package app.goaltracker.planner
+
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import app.goaltracker.core.Actions
+import app.goaltracker.core.Alerts
+import app.goaltracker.core.CatchUp
+import app.goaltracker.core.DayLayout
+import app.goaltracker.core.Forecast
+import app.goaltracker.core.Goal
+import app.goaltracker.core.Range
+import app.goaltracker.core.Session
+import app.goaltracker.core.SourceKind
+import app.goaltracker.core.StateJson
+import app.goaltracker.core.Status
+import app.goaltracker.core.Words
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/** One whole day: sleep, fixed hours, sessions and free time, in order. */
+class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now()) : Screen(app) {
+    override val tab = Icon.TODAY
+    private var followsToday = date == LocalDate.now()
+
+    override fun build(): View = ui.run {
+        if (followsToday) date = today
+        val sessions = planner.sessionsOn(date)
+        val body = column().apply {
+            if (date == today) notices()?.let { add(it) }
+            add(shares(sessions), if (childCount == 0) 0 else 14)
+            timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
+            val lost = sessions.filter { it.at == null && it.status == null }
+            for (s in lost) add(row(dot(Colors.of(s.goal, state.goals).dot), column(text("${s.goal.spec.name} doesn’t fit today", 16f, Weight.BOLD), note(s.shiftedFor?.let { "$it takes its time, and nothing else is free. It moves to the end." } ?: "No free time is left. It moves to the end."), gap = 2).grow())
+                .box(Colors.ROSE, 14).pad(14, 12).tap { Sheets.session(app, s) }, 8)
+            if (sessions.isEmpty()) add(note(if (date in state.settings.daysOff) "A day off. Nothing is planned." else "No sessions on this day."), 12)
+            add(second("Something came up") { Sheets.cameUp(app, date) }, 16)
+        }
+        val moves = row(arrow(Icon.BACK, "Day before") { go(-1) }, arrow(Icon.NEXT, "Next day") { go(1) }, gap = 0)
+        moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        val label = when (date) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; today.minusDays(1) -> "Yesterday"; else -> Words.dayLong(date.dayOfWeek) }
+        frame(label, Words.dateLong(date), body, corner = moves)
+    }
+
+    private fun go(days: Long) { date = date.plusDays(days); followsToday = date == today; app.refresh(true) }
+
+    private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
+        FrameLayout(context).apply { addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }.tap(label, action)
+    }
+
+    private fun notices(): View? = ui.run {
+        val out = mutableListOf<View>()
+        app.alertTrouble()?.let { t ->
+            out += row(column(text(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Alerts are off" else "Alerts may come late", 16f, Weight.BOLD), note(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Allow notifications to hear about each session." else "Allow alarms, so they come at the right minute."), gap = 2).grow(), pill("Turn on", Colors.INK, Color.WHITE) { app.fixAlerts() })
+                .box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
+        }
+        val open = planner.unmarked()
+        if (open.isNotEmpty()) out += row(column(text("${Words.count(open.size, "session")} without a mark", 16f, Weight.BOLD), note("Your finish dates count them as not done."), gap = 2).grow(), pill("Mark", Colors.INK, Color.WHITE) { Sheets.unmarked(app) })
+            .box(Colors.YELLOW, 16).pad(14, 10)
+        for (t in planner.testsDue()) {
+            val g = state.goal(t.goalId) ?: continue
+            out += row(column(text("Short test, 10 min", 16f, Weight.BOLD), note("${g.spec.name} ${t.number}${t.title?.let { ": $it" } ?: ""}. Say it in your own words."), gap = 2).grow(), pill("Done", Color.WHITE) { app.change("Test done") { Actions.testDone(it, t) } })
+                .box(Colors.of(g, state.goals).fill, 16).pad(14, 10)
+        }
+        if (out.isEmpty()) null else column(*out.toTypedArray(), gap = 8)
+    }
+
+    /** The bar over the day: how the 24 hours are used. */
+    private fun shares(sessions: List<Session>): View = ui.run {
+        val parts = LinkedHashMap<String, Pair<Int, Int>>()
+        fun put(name: String, color: Int, min: Int) { parts[name] = color to (parts[name]?.second ?: 0) + min }
+        val busy = planner.busyOn(date)
+        for (b in busy) if (b.kind == DayLayout.Kind.SLEEP) put("Sleep", Colors.SLEEP, b.to - b.from)
+        for (b in busy) if (b.kind != DayLayout.Kind.SLEEP) put(b.name, Colors.FIXED_DOT, b.to - b.from)
+        for (s in sessions) if (s.at != null && s.status != Status.MISSED) put(s.goal.spec.name, Colors.of(s.goal, state.goals).dot, s.length)
+        val used = DayLayout.merge(busy + sessions.filter { it.at != null && it.status != Status.MISSED }.map { DayLayout.Busy(it.at!!, minOf(DayLayout.DAY, it.end!!), "", DayLayout.Kind.SESSION) }).sumOf { it.to - it.from }
+        val free = DayLayout.DAY - used
+        if (free > 0) put("Free", Colors.YELLOW, free)
+        val words = parts.entries.joinToString("   ") { "${it.key} ${Words.length(it.value.second)}" }
+        column(bar(parts.values.map { it.first to it.second.toFloat() }, parts.values.sumOf { it.second }.toFloat()), Flow(app, 12, 4).apply {
+            for ((n, v) in parts) addView(row(dot(v.first), text("$n ${Words.length(v.second)}", 13.5f, Weight.SEMI), gap = 5))
+        }, gap = 8).apply { contentDescription = words }
+    }
+
+    private class Line(val at: Int, val view: View)
+
+    private fun timeline(sessions: List<Session>): List<View> = ui.run {
+        val lines = mutableListOf<Line>()
+        val busy = planner.busyOn(date)
+        val sleep = busy.filter { it.kind == DayLayout.Kind.SLEEP }
+        val wake = sleep.firstOrNull { it.from == 0 }?.to ?: 0
+        val now = app.nowMinutes()
+        val next = if (date == today) sessions.firstOrNull { it.status == null && it.at != null && it.end!! > now } else null
+        for (b in busy) {
+            if (b.kind == DayLayout.Kind.SLEEP && b.from == 0) continue
+            val until = if (b.kind == DayLayout.Kind.SLEEP) state.settings.sleep.to else b.to
+            val dark = b.kind == DayLayout.Kind.SLEEP
+            val card = column(text(b.name, 16f, Weight.BOLD, if (dark) Color.WHITE else Colors.INK), text("until ${Words.time(until)}", 13.5f, color = if (dark) Color.WHITE else Colors.INK)).box(if (dark) Colors.SLEEP else Colors.FIXED, 14).pad(14, 9)
+            val event = state.events.firstOrNull { b.kind == DayLayout.Kind.EVENT && it.name == b.name && (it.date == date || it.date.plusDays(1) == date) }
+            if (event != null) card.tap("${b.name}, change") { Sheets.event(app, event) }
+            lines += Line(b.from, card)
+        }
+        for (s in sessions) {
+            val at = s.at ?: continue
+            val tone = Colors.of(s.goal, state.goals)
+            val missed = s.status == Status.MISSED
+            val tag = when {
+                s.status == Status.DONE -> pill("Done", Color.WHITE, tone.text)
+                s.status == Status.SHORT -> pill("Short", Color.WHITE, tone.text)
+                missed -> pill("Missed", Colors.RED, Color.WHITE)
+                s === next -> pill(if (at <= now) "Now" else "Next", Colors.INK, Color.WHITE)
+                date == today && s.end!! <= now -> pill("Mark it", Colors.INK, Color.WHITE)
+                else -> null
+            }?.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
+            val name = Alerts.label(s)
+            val sub = listOfNotNull(s.title, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
+            val ink = if (missed) Colors.RED else tone.text
+            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink)).grow(), tag).apply {
+                box(if (missed) Color.WHITE else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
+                tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
+            })
+        }
+        // Free time fills the gaps of half an hour or more.
+        val used = DayLayout.merge(busy + sessions.filter { it.at != null }.map { DayLayout.Busy(it.at!!, minOf(DayLayout.DAY, it.end!!), "", DayLayout.Kind.SESSION) })
+        var from = wake
+        for (r in used + Range(DayLayout.DAY, DayLayout.DAY)) {
+            if (r.from - from >= 30) lines += Line(from, text("Free, ${Words.length(r.from - from)}", 14.5f, color = Colors.MUTED).box(Color.WHITE, 14, Color.parseColor("#CFCABC"), dashed = true).pad(14, 7))
+            from = maxOf(from, r.to)
+        }
+        lines.sortedBy { it.at }.map { l ->
+            LinearLayout(context).apply {
+                addView(text(Words.time(l.at), 13.5f, Weight.SEMI, Colors.MUTED).apply { setPadding(0, dp(10), 0, 0) }, LinearLayout.LayoutParams(dp(72), WRAP_CONTENT))
+                addView(l.view, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
+        }
+    }
+}
+
+/** Puts children next to each other and starts a new line when they don't fit. */
+class Flow(app: MainActivity, private val h: Int, private val v: Int) : android.view.ViewGroup(app) {
+    private val d = app.resources.displayMetrics.density
+    override fun onMeasure(ws: Int, hs: Int) {
+        val w = MeasureSpec.getSize(ws)
+        setMeasuredDimension(w, arrange(w, false))
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { arrange(r - l, true) }
+    private fun arrange(w: Int, place: Boolean): Int {
+        var x = 0; var y = 0; var line = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (!place) c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            if (x > 0 && x + c.measuredWidth > w) { x = 0; y += line + (v * d).toInt(); line = 0 }
+            if (place) c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+            x += c.measuredWidth + (h * d).toInt(); line = maxOf(line, c.measuredHeight)
+        }
+        return y + line
+    }
+}
+
+class WeekScreen(app: MainActivity, private var monday: LocalDate = LocalDate.now().with(DayOfWeek.MONDAY)) : Screen(app) {
+    override val tab = Icon.WEEK
+
+    override fun build(): View = ui.run {
+        val end = monday.plusDays(6)
+        val body = column().apply {
+            for (n in 0L..6L) {
+                val d = monday.plusDays(n)
+                val chips = Flow(app, 6, 6)
+                for (e in state.events.filter { it.date == d }) chips.addView(chip("${e.name} ${Words.time(e.from)}", Colors.FIXED, Colors.INK, null))
+                for (s in planner.sessionsOn(d)) {
+                    val tone = Colors.of(s.goal, state.goals)
+                    val time = s.at?.let { " ${Words.time(it)}" } ?: ""
+                    val (label, fill, ink, edge) = when {
+                        s.status == Status.MISSED -> Chip(strike(s.goal.spec.name), Color.WHITE, Colors.RED, Colors.RED)
+                        s.status == Status.DONE -> Chip("✓ ${s.goal.spec.name}", tone.fill, tone.text, null)
+                        s.at == null -> Chip("${s.goal.spec.name}, no room", Colors.ROSE, Colors.RED, null)
+                        s.extra -> Chip("${s.goal.spec.name}$time", tone.fill, tone.text, Colors.INK)
+                        else -> Chip("${s.goal.spec.name}$time", tone.fill, tone.text, null)
+                    }
+                    chips.addView(chip(label, fill, ink, edge).apply { tap("${s.goal.spec.name}$time, ${Words.dateLong(d)}") { Sheets.session(app, s) } })
+                }
+                if (chips.childCount == 0) chips.addView(note(if (d in state.settings.daysOff) "Day off" else "Free").pad(0, 6))
+                val name = column(text(Words.day(d.dayOfWeek), 14f, Weight.BOLD), text("${d.dayOfMonth}", 20f, Weight.HEAVY)).apply { layoutParams = LinearLayout.LayoutParams((dp(44) * resources.configuration.fontScale.coerceAtLeast(1f)).toInt(), WRAP_CONTENT); if (d == today) { box(Colors.YELLOW, 12); pad(7, 4) } else pad(7, 4) }
+                    .tap("Open ${Words.dateLong(d)}") { app.reset(TodayScreen(app, d)) }
+                add(row(name, chips.grow(), gap = 10).apply { gravity = Gravity.TOP }.pad(0, 9)); add(line())
+            }
+            if (planner.state.extras.any { it.date in monday..end }) add(note("A black outline marks a session that was added to catch up."), 10)
+        }
+        val moves = row(arrow(Icon.BACK, "Week before") { monday = monday.minusDays(7); app.refresh(true) }, arrow(Icon.NEXT, "Next week") { monday = monday.plusDays(7); app.refresh(true) }, gap = 0)
+        moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        frame(if (monday == today.with(DayOfWeek.MONDAY)) "This week" else "Week", "${Words.date(monday)} to ${Words.date(end)}", body, corner = moves)
+    }
+
+    private data class Chip(val label: CharSequence, val fill: Int, val ink: Int, val edge: Int?)
+
+    private fun chip(label: CharSequence, fill: Int, ink: Int, edge: Int?) = ui.run { text(label, 14f, Weight.SEMI, ink).apply { box(fill, 10, edge); pad(10, 7) } }
+
+    private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
+        FrameLayout(context).apply { addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }.tap(label, action)
+    }
+}
+
+class GoalsScreen(app: MainActivity) : Screen(app) {
+    override val tab = Icon.GOALS
+
+    override fun build(): View = ui.run {
+        val m1 = today.plusMonths(1)
+        val m2 = today.plusMonths(2)
+        val body = column().apply {
+            for (m in planner.milestones()) add(row(column(text(m.name, 17f, Weight.BOLD, Color.WHITE), text("When ${m.goals.joinToString(" and ") { it.spec.name }} ${if (m.goals.size == 1) "is" else "are"} done", 13.5f, color = Color.WHITE), gap = 2).grow(),
+                text(m.date?.let { Words.dateYear(it, today) } ?: "no date", 26f, Weight.HEAVY, Color.WHITE).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }).box(Colors.INK, 20).pad(16, 14), 10)
+            val courses = state.goals.filter { !it.gone && !it.isHabit }
+            for (g in courses) {
+                val tone = Colors.of(g, state.goals)
+                val f = planner.forecast(g)
+                val a = planner.doneBy(g, m1)
+                val b = planner.doneBy(g, m2)
+                val right = when { g.paused -> "paused"; f.finished -> "finished"; f.onSchedule == null -> "no room"; else -> Words.dateYear(f.onSchedule!!, today) }
+                add(column(
+                    row(text(g.spec.name, 17f, Weight.BOLD).grow(), text(right, 17f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }),
+                    bar(listOf(tone.dot to f.done.toFloat(), fade(tone.dot, .5f) to (a - f.done).toFloat(), fade(tone.dot, .22f) to (b - a).toFloat()), f.total.toFloat()),
+                    note("${f.done} of ${f.total} now · ${if (a == f.total) "all" else "$a"} by ${Words.date(m1)}${if (a == f.total) "" else " · ${if (b == f.total) "all" else "$b"} by ${Words.date(m2)}"}"),
+                    late(f)?.let { text(it, 14.5f, Weight.SEMI, Colors.RED) }, gap = 7,
+                ).pad(0, 13).tap("${g.spec.name}, $right") { app.show(GoalScreen(app, g.id)) }, if (childCount == 0) 0 else 2)
+                add(line())
+            }
+            for (g in state.goals.filter { !it.gone && it.isHabit }) {
+                val (planned, did) = planner.recent(g)
+                val tone = Colors.of(g, state.goals)
+                add(column(row(text(g.spec.name, 17f, Weight.BOLD).grow(), text(if (g.paused) "paused" else "habit", 17f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }),
+                    bar(listOf(tone.dot to did.toFloat()), maxOf(planned, 1).toFloat()), note(if (planned == 0) "Starts soon" else "$did of $planned in the last 4 weeks. A missed day doesn’t reset it."), gap = 7).pad(0, 13).tap(g.spec.name) { app.show(GoalScreen(app, g.id)) }, 2)
+                add(line())
+            }
+            if (courses.isNotEmpty()) add(note("Dark is done, lighter is the next month, lightest is the month after, if you keep to the plan."), 12)
+            add(second("Look back at 2 weeks") { app.show(ReviewScreen(app)) }, 14)
+        }
+        frame("Goals", Words.dateLong(today), body)
+    }
+
+    private fun late(f: Forecast): String? = when {
+        f.finished || !f.goal.active -> null
+        f.neverAtPace -> "No finish date at your pace"
+        f.daysLate > 0 -> "${Words.date(f.expected!!)} at your pace, ${Words.count(f.daysLate, "day")} later"
+        else -> null
+    }
+}
+
+/** One goal: its finish date, why it moved, the ways to catch up, and everything that can be changed. */
+class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
+    private var choice = 0
+
+    override fun build(): View = ui.run {
+        val g = state.goal(id) ?: return@run frame("Goal", null, note("This goal was removed."), back = app::back)
+        val body = column().apply {
+            if (g.isHabit) {
+                val (planned, did) = planner.recent(g)
+                add(column(text("$did of $planned", 34f, Weight.HEAVY), text("done in the last 4 weeks. One missed day doesn’t reset anything.")).box(Colors.YELLOW, 20).pad(18, 16))
+            } else finish(planner.forecast(g))
+            add(heading("Plan"), 22)
+            add(setting("Days", Words.days(g.days).replaceFirstChar { it.uppercase() }) { Sheets.days(app, g) }, 8)
+            add(setting("Time", Words.timeOf(g.spec).replaceFirstChar { it.uppercase() }) { Sheets.time(app, g) }, 8)
+            add(setting("Length", Words.length(g.length)) { Sheets.length(app, g) }, 8)
+            if (!g.isHabit) add(setting("Sessions", "${g.total}${if (g.added != 0) " (${if (g.added > 0) "+" else ""}${g.added} in the app)" else ""}") { Sheets.extraClasses(app, g) }, 8)
+            if (!g.isHabit) add(setting("Needed for", g.spec.milestone ?: "nothing yet") { Sheets.milestone(app, g) }, 8)
+            add(setting("Backup plan", g.spec.backup?.text ?: "none yet") { Sheets.backup(app, g) }, 8)
+            add(second("I did one more today") { app.change("One more ${g.spec.name} done") { Actions.didOneMore(it, g.id, today, app.nowMinutes()) } }, 18)
+            add(second(if (g.paused) "Start again" else "Pause this goal") { app.change(if (g.paused) "Started again" else "Paused") { Actions.pause(it, g.id, !g.paused) } }, 8)
+        }
+        frame(g.spec.name, state.plans.firstOrNull { it.id == g.planId }?.name, body, back = app::back)
+    }
+
+    private fun LinearLayout.finish(f: Forecast) = ui.run {
+        val g = f.goal
+        val target = g.target
+        // Late on the calendar is a fact. Late only at the recent pace is a warning.
+        val late = f.daysLateOnSchedule > 0 || f.neverAtPace
+        when {
+            f.finished -> add(column(text("Finished", 34f, Weight.HEAVY), text("All ${f.total} sessions are done.")).box(Colors.YELLOW, 20).pad(18, 16))
+            f.neverAtPace || f.onSchedule == null -> add(column(text("No finish date", 30f, Weight.HEAVY), text(if (f.neverAtPace) "None of the last ${f.recentPlanned} sessions got done." else "Your fixed hours leave no room on ${Words.days(g.days)}.")).box(Colors.YELLOW, 20).pad(18, 16))
+            late && target != null -> add(column(
+                row(column(text("was", 14f), text(strike(Words.date(target)), 20f, Weight.BOLD)).grow(), column(text(if (f.atPace != null) "now, at your pace" else "now", 14f).apply { gravity = Gravity.END }, text(Words.dateYear(f.expected!!, today), 34f, Weight.HEAVY).apply { gravity = Gravity.END }).grow()),
+                text("${Words.count(f.daysLate, "day")} later", 17f, Weight.BOLD), gap = 8).box(Colors.YELLOW, 20).pad(18, 14))
+            else -> add(column(text("finishes on", 14f), text(Words.dateYear(f.onSchedule!!, today), 34f, Weight.HEAVY), text(if (target != null && f.onSchedule!! < target) "${Words.count((target.toEpochDay() - f.onSchedule!!.toEpochDay()).toInt(), "day")} earlier than planned" else "On time", 17f, Weight.BOLD)).box(Colors.YELLOW, 20).pad(18, 14))
+        }
+        add(bar(listOf(Colors.of(g, state.goals).dot to f.done.toFloat()), f.total.toFloat()), 14)
+        add(note("${f.done} of ${f.total} done, ${f.left} left"), 6)
+        val options = planner.catchUp(g)
+        if (f.recentDone < f.recentPlanned && !f.finished && (late || f.daysLate > 0)) {
+            add(text((if (late) "Why: in" else "In") + " the last 4 weeks you planned ${f.recentPlanned} and did ${f.recentDone}. " + when {
+                f.neverAtPace -> "At that pace it doesn’t finish."
+                f.atPace == null -> "The ${f.left} left take until ${Words.date(f.onSchedule!!)}."
+                else -> "At that pace, the ${f.left} left take until ${Words.date(f.atPace!!)}."
+            }), 12)
+        }
+        if (late && options.isNotEmpty()) {
+            choice = choice.coerceIn(options.indices)
+            add(heading("What do you want to do?"), 18)
+            options.forEachIndexed { i, o ->
+                val on = i == choice
+                val name = when (o.kind) {
+                    CatchUp.Kind.EXTRA_SESSIONS -> "Do ${Words.count(o.extras.size, "extra session")}"
+                    CatchUp.Kind.KEEP_SCHEDULE -> "Miss no more"
+                    CatchUp.Kind.KEEP_PACE -> "Keep this pace"
+                }
+                val mark = View(context).apply { background = shape(Color.WHITE, 11, Colors.INK, if (on) 7 else 2); layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)) }
+                val end = column(text(o.finish?.let { Words.date(it) } ?: "–", 16f, Weight.HEAVY).apply { gravity = Gravity.END }, note(if (o.daysLate == 0) "on time" else "${Words.count(o.daysLate, "day")} later").apply { gravity = Gravity.END })
+                end.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                val sub = if (o.extras.isEmpty()) null else note(o.extras.joinToString(", ") { "${Words.day(it.date.dayOfWeek)} ${it.date.dayOfMonth}" })
+                add(row(mark, column(text(name, 16f, Weight.BOLD), sub, gap = 2).grow(), end).box(if (on) Colors.CREAM else Color.WHITE, 16, if (on) Colors.INK else Colors.LINE).pad(14, 12).tap(name) { choice = i; app.refresh() }.apply { isSelected = on }, 8)
+            }
+            val o = options[choice]
+            add(main("Use this") { app.change(if (o.extras.isEmpty()) "New finish date set" else "${Words.count(o.extras.size, "session")} added, nothing else moved") { Actions.catchUp(it, g.id, o) } }, 12)
+        }
+    }
+}
+
+class ReviewScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        val from = today.minusDays(13)
+        val advice = planner.advice()
+        val body = column().apply {
+            var any = false
+            for (g in state.goals.filter { it.active }) {
+                val (planned, did) = planner.recent(g, 13)
+                if (planned == 0 && did == 0) continue
+                any = true
+                val name = text(g.spec.name, 16f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
+                val b = bar(listOf(Colors.of(g, state.goals).dot to did.toFloat()), maxOf(planned, did).toFloat()).apply { layoutParams = LinearLayout.LayoutParams(0, dp(16), 1.1f) }
+                add(row(name, b, text("$did of $planned", 16f, Weight.BOLD).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(dp(72), WRAP_CONTENT) }, gap = 8).pad(0, 8))
+            }
+            if (!any) add(text("Nothing to look back at yet. Come back after your first week."))
+            if (advice != null) {
+                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 19f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned}. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.YELLOW, 20).pad(18, 16), 16)
+                add(main("Move it to ${Words.dayLong(advice.to)}") { app.change("${advice.goal.spec.name} moved to ${Words.dayLong(advice.to)}") { Actions.followEdits(it, Actions.moveEvery(it, advice.goal.id, advice.from, advice.to, advice.at), today) } }, 12)
+                add(second("Keep ${Words.dayLong(advice.from)}") { app.back() }, 8)
+            } else if (any) add(note("No weekday stands out as a problem."), 14)
+        }
+        frame("Your last 2 weeks", "${Words.date(from)} to ${Words.date(today)}", body, back = app::back)
+    }
+}
+
+class PlansScreen(app: MainActivity) : Screen(app) {
+    override val tab = Icon.PLANS
+    private var busy: Int? = null
+
+    override fun build(): View = ui.run {
+        val body = column().apply {
+            for (p in state.plans) {
+                val from = when (p.source) { SourceKind.GITHUB -> "GitHub"; SourceKind.FILE -> "Uploaded file"; SourceKind.PASTED -> "Pasted text"; SourceKind.BY_HAND -> "Made in the app" }
+                val goals = state.goals.filter { it.planId == p.id && !it.gone }.joinToString(", ") { it.spec.name }
+                add(column(text(p.name, 17f, Weight.BOLD), note("$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
+                    Flow(app, 8, 8).apply { listOf(
+                        if (p.source == SourceKind.GITHUB) pill(if (busy == p.id) "Reading…" else "Refresh", Colors.YELLOW) { refresh(p.id, p.name, p.url!!) }
+                        else pill("Upload a new version", Colors.YELLOW) { app.pickPlan() },
+                        pill("Remove", Color.WHITE) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
+            }
+            add(main("Add a plan") { app.show(StartScreen(app)) }, 14)
+            add(heading("Settings"), 24)
+            add(setting("Hours and alerts", "Sleep, office, days off") { app.show(HoursScreen(app, false)) }, 8)
+            add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
+            add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
+            add(note("Version ${app.version()}. Your progress stays on this phone. The app goes online only to read plans from GitHub."), 16)
+        }
+        frame("Plans", null, body)
+    }
+
+    private fun refresh(id: Int, name: String, url: String) {
+        if (busy != null) return
+        busy = id; app.refresh()
+        app.background({ GitHub.get(url) }) { r ->
+            busy = null
+            if (app.current === this) app.refresh()
+            r.onSuccess { text ->
+                val d = Draft.github(app, name, url, text)
+                if (d.parsed.goals.isEmpty()) app.toast("This file has no goals any more. Your plan stays as it is.") else CheckScreen.open(app, d)
+            }.onFailure { app.toast(it.message ?: "Couldn’t read the plan.") }
+        }
+    }
+
+    companion object {
+        fun restore(app: MainActivity, text: String) {
+            val s = try { StateJson.read(text) } catch (e: IllegalArgumentException) { app.toast(e.message ?: "Couldn’t read this backup."); return }
+            fun use() { app.reset(if (s.setUp) TodayScreen(app) else StartScreen(app)); app.change("Backup restored") { s }; if (s.setUp) app.askForAlerts() }
+            if (app.state.goals.isEmpty()) use() else Sheets.confirm(app, "Restore this backup?", "It replaces the ${Words.count(app.state.goals.size, "goal")} on this phone with the ${s.goals.size} in the backup.", "Restore") { use() }
+        }
+    }
+}

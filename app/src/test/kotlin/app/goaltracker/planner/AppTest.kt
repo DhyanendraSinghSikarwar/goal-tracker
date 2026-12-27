@@ -1,0 +1,356 @@
+package app.goaltracker.planner
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
+import app.goaltracker.core.Actions
+import app.goaltracker.core.AppState
+import app.goaltracker.core.PlanParser
+import app.goaltracker.core.Planner
+import app.goaltracker.core.SourceKind
+import app.goaltracker.core.Status
+import java.io.File
+import java.io.FileOutputStream
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+
+/**
+ * Uses the app the way a person does: it taps what is on the screen and reads what is there.
+ * With the environment variable SCREENS set to a folder, it also saves a picture of every screen.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w393dp-h851dp-420dpi", application = App::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class AppTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+    private lateinit var control: ActivityController<MainActivity>
+    private val app: MainActivity get() = control.get()
+
+    private val today: LocalDate = LocalDate.now()
+    private val monday: LocalDate = today.minusDays(today.dayOfWeek.value - 1L)
+    private fun d(x: LocalDate) = "${x.dayOfMonth} ${listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[x.monthValue - 1]} ${x.year}"
+
+    private val plan = """
+        # Plan: Riya
+        ## Goal: Spanish classes
+        - Sessions: 24
+        - Length: 45 min
+        - Days: daily
+        - Time: 6:15 PM
+        - Backup: 15 min at 9 PM
+        ### Sessions
+        1. Introduce yourself
+        2. Talk about your work
+        ## Goal: Math practice
+        - Sessions: 60
+        - Length: 1 h 30 min
+        - Days: Mon to Fri
+        - Time: 7 AM
+        - Needed for: Ready for the exam
+        ## Goal: Garden project
+        - Sessions: 16
+        - Length: 3 h
+        - Days: weekends
+        - Time: 10 AM
+        - Needed for: Ready for the exam
+        ## Habit: Gym
+        - Length: 1 h
+        - Days: Mon, Wed, Fri, Sun
+        - Time: 7:15 PM
+        ## My day
+        - Sleep: 11 PM to 6:30 AM
+        - Travel: Mon to Fri, 9 AM to 10 AM
+        - Office: Mon to Fri, 10 AM to 6 PM
+    """.trimIndent()
+
+    @Before fun start() {
+        System.getProperty("app.assets")?.let { assets ->
+            // Outside an app package: put the fonts and the texts in one folder.
+            val dir = File(System.getProperty("java.io.tmpdir"), "goal-tracker-assets")
+            File(assets).copyRecursively(dir, overwrite = true)
+            File(System.getProperty("app.texts")!!).copyRecursively(dir, overwrite = true)
+            Files.folder = dir
+        }
+        Store.forget()
+        context.filesDir.listFiles()?.forEach { it.delete() }
+        Alarms.createChannels(context)
+    }
+
+    @After fun stop() { if (::control.isInitialized) control.pause().stop().destroy(); Store.forget() }
+
+    // ---- hands and eyes ----
+
+    private fun launch(intent: Intent? = null) { control = Robolectric.buildActivity(MainActivity::class.java, intent).setup(); idle() }
+    private fun idle() { shadowOf(Looper.getMainLooper()).idle(); layout() }
+    private fun content(): ViewGroup = app.findViewById(android.R.id.content)
+    private fun layout() {
+        val v = content(); val m = context.resources.displayMetrics
+        v.measure(View.MeasureSpec.makeMeasureSpec(m.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(m.heightPixels, View.MeasureSpec.EXACTLY)); v.layout(0, 0, m.widthPixels, m.heightPixels)
+    }
+    private fun all(v: View = content()): Sequence<View> = sequence { if (v.visibility == View.VISIBLE) { yield(v); if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(all(v.getChildAt(i))) } }
+    private fun texts() = all().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+    private fun sees(s: String) = texts().any { s in it }
+    private fun expect(s: String) = assertTrue("“$s” should be on the screen, which shows: ${texts()}", sees(s))
+
+    /** Taps the last thing on screen with this label, so a sheet wins over the screen under it. */
+    private fun tap(label: String) {
+        fun clickable(v: View?): View? = when { v == null -> null; v.isClickable && v.hasOnClickListeners() -> v; else -> clickable(v.parent as? View) }
+        val v = all().filter { (it is TextView && it.text.toString() == label) || it.contentDescription?.toString() == label }.mapNotNull(::clickable).lastOrNull()
+        assertNotNull("Nothing to tap says “$label”. The screen shows: ${texts()}", v)
+        v!!.performClick(); idle()
+    }
+
+    /** Every text must have room, and no two texts next to each other may overlap. */
+    private fun shot(name: String) {
+        layout()
+        for (t in all().filterIsInstance<TextView>()) {
+            val l = t.layout ?: continue
+            if (t is EditText) continue
+            for (i in 0 until l.lineCount) assertTrue("“${t.text}” is cut off on $name", l.getLineMax(i) <= t.width - t.paddingLeft - t.paddingRight + 1.5f && l.getEllipsisCount(i) == 0)
+            assertTrue("“${t.text}” is cut off at the bottom on $name", l.height <= t.height - t.paddingTop - t.paddingBottom + 1)
+        }
+        val dir = System.getProperty("screens").orEmpty().ifEmpty { System.getenv("SCREENS").orEmpty() }
+        if (dir.isEmpty()) return
+        val v = content()
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b)); File(dir).mkdirs()
+        FileOutputStream(File(dir, "$name.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun stateWith(text: String = plan, since: LocalDate = today): AppState {
+        val s = Actions.usePlan(AppState(), since, "riya.md", SourceKind.FILE, null, PlanParser(since).parse(text)).copy(setUp = true)
+        return s
+    }
+    private fun AppState.g(n: String) = goals.first { it.spec.name == n }
+
+    /** Two weeks of use: everything done, but the last two Spanish classes missed. */
+    private fun used(): AppState {
+        var s = stateWith(since = today.minusDays(14))
+        for (n in 14L downTo 1L) {
+            val day = today.minusDays(n)
+            for (x in Planner(s, day).sessionsOn(day)) if (x.at != null) s = Actions.mark(s, x, if (x.goal.spec.name == "Spanish classes" && n <= 5) Status.MISSED else Status.DONE)
+        }
+        return s
+    }
+
+    // ---- the story of the first day ----
+
+    @Test fun `from an empty app to a planned day`() {
+        launch()
+        expect("No plan yet"); shot("01-start")
+        tap("Start from the template. Change it to your own goals and hours")
+        expect("Paste a plan"); shot("02-paste")
+        all().filterIsInstance<EditText>().single().setText(plan)
+        tap("Read this plan")
+        expect("Check your goals"); expect("Spanish classes"); expect("24 sessions · 45 min · every day · 6:15 PM"); shot("04-check")
+        tap("Looks right")
+        expect("Your fixed hours"); expect("11 PM to 6:30 AM"); shot("05-hours")
+        assertFalse(app.state.setUp)
+        tap("Build my day")
+        assertTrue(app.state.setUp); expect("Today"); expect("Spanish classes 1"); expect("Sleep")
+        shot("06-today")
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+        assertTrue("alarms are set", alarms.size > 10)
+        assertTrue(alarms.all { it.triggerAtTime > System.currentTimeMillis() - 1000 })
+        // Everything is still there after the app is closed.
+        val before = app.state
+        Store.forget()
+        assertEquals(before, Store.get(context))
+    }
+
+    @Test fun `a plan with gaps asks for them`() {
+        launch(); app.show(PasteScreen(app, "## Goal: Chess\n- Length: 30 min\n- Start: soon")); idle()
+        tap("Read this plan")
+        expect("Needs you"); expect("How many sessions?"); expect("On which days?"); expect("Line 3"); shot("03-missing")
+        tap("Fill in 2 answers first"); assertTrue(app.state.goals.isEmpty())
+        repeat(3) { tap("More, How many sessions?") }
+        tap("Monday"); tap("Thursday")
+        tap("Looks right"); tap("Build my day")
+        assertEquals(3, app.state.g("Chess").total); assertEquals(2, app.state.g("Chess").days.size); assertNotNull(app.state.g("Chess").target)
+    }
+
+    @Test fun `a file without goals explains what to do`() {
+        launch(); app.show(PasteScreen(app, "# Notes\nJust text")); idle(); tap("Read this plan")
+        expect("No goals found"); shot("03-no-goals")
+        val r = Draft.request(app); assertTrue("## Goal: Spanish classes" in r && "| Sessions |" in r)
+    }
+
+    // ---- sessions ----
+
+    @Test fun `missing classes moves the date and catching up brings it back`() {
+        Store.set(context, used()); launch()
+        tap("Goals"); shot("10-goals"); expect("at your pace")
+        app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle()
+        expect("later"); expect("What do you want to do?"); expect("Why: in the last 4 weeks"); shot("11-goal-late")
+        val before = app.state
+        tap("Use this")
+        assertTrue(app.state.extras.isNotEmpty()); expect("nothing else moved"); expect("On time"); expect("In the last 4 weeks"); shot("12-goal-after")
+        assertEquals(0, app.planner.forecast(app.state.g("Spanish classes")).daysLateOnSchedule)
+        tap("Undo"); assertEquals(before, app.state)
+    }
+
+    @Test fun `marking a session from the day`() {
+        Store.set(context, stateWith()); launch()
+        val name = "Spanish classes 1"
+        fun openIt() { val v = all().first { it.contentDescription?.startsWith("$name at") == true }; v.performClick(); idle() }
+        openIt(); expect("Did you do $name?"); expect("1 day later"); shot("07-mark")
+        tap("Done"); expect("Close your notes"); shot("08-recall")
+        tap("Some of it. Short tests in 3 days and in 17 days")
+        assertEquals(2, app.state.tests.size); assertEquals(Status.DONE, app.state.marks.values.single().status)
+        openIt(); expect("Marked as: Done"); tap("Take the mark off"); assertTrue(app.state.marks.isEmpty())
+        openIt(); all().first { it.contentDescription?.startsWith("Missed") == true }.performClick(); idle()
+        assertEquals(Status.MISSED, app.state.marks.values.single().status); expect("1 day later")
+        app.back(); idle(); expect("Today")
+    }
+
+    @Test fun `extra classes show the days before saving`() {
+        Store.set(context, stateWith()); launch()
+        tap("Something came up"); shot("13-came-up")
+        tap("Extra classes. A goal got more sessions"); expect("Extra sessions")
+        tap("More, Extra"); tap("More, Extra"); expect("+3"); expect("3 days later"); shot("14-extra-classes")
+        tap("Save"); assertEquals(27, app.state.g("Spanish classes").total); expect("Spanish classes has 3 more sessions")
+    }
+
+    @Test fun `an event makes room in the day`() {
+        Store.set(context, stateWith()); launch()
+        tap("Something came up"); tap("Something at a certain time. The day makes room for it")
+        all().filterIsInstance<EditText>().single().setText("Doctor")
+        expect("moves to"); shot("15-event")
+        tap("Save"); expect("Doctor"); expect("moved for Doctor"); shot("16-today-event")
+        assertEquals("Doctor", app.state.events.single().name)
+    }
+
+    @Test fun `moving one session and moving every one`() {
+        Store.set(context, stateWith()); launch()
+        val s = app.planner.sessionsOn(today).first { it.goal.spec.name == "Spanish classes" }
+        Sheets.session(app, s); idle(); tap("Move it. Pick another day or time"); shot("17-move")
+        tap("Every ${s.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}"); expect("Every "); tap("Save")
+        assertTrue(app.state.moves.isEmpty())
+    }
+
+    @Test fun `changing a goal by hand`() {
+        Store.set(context, stateWith()); launch(); app.show(GoalScreen(app, app.state.g("Math practice").id)); idle(); shot("18-goal")
+        expect("On time")
+        app.show(GoalScreen(app, app.state.g("Math practice").id)); idle(); tap("Days, Mon to Fri"); tap("Friday"); expect("later"); shot("19-days"); tap("Save")
+        assertEquals(4, app.state.g("Math practice").days.size)
+        tap("Backup plan, none yet"); shot("20-backup"); tap("Save"); assertEquals(21 * 60, app.state.g("Math practice").spec.backup!!.at)
+        tap("Pause this goal"); assertTrue(app.state.g("Math practice").paused); tap("Start again")
+        tap("I did one more today"); assertEquals(1, app.state.doneNumbers(app.state.g("Math practice")).size)
+    }
+
+    @Test fun `week, review and plans`() {
+        Store.set(context, used()); launch()
+        tap("Week"); shot("21-week"); tap("Next week"); tap("Week before"); tap("Week before"); shot("22-last-week")
+        tap("Goals"); tap("Look back at 2 weeks"); expect("Your last 2 weeks"); shot("23-review"); app.back(); idle()
+        tap("Plans"); expect("riya.md"); shot("24-plans")
+        tap("Add a plan"); expect("Your other plans stay"); app.back(); idle()
+        app.show(GitHubScreen(app)); idle(); shot("25-github"); tap("Find plans"); expect("isn’t a GitHub link"); app.back(); idle()
+        tap("Remove"); expect("Remove riya.md?"); shot("26-confirm"); tap("Remove"); assertTrue(app.state.goals.isEmpty())
+    }
+
+    @Test fun `a new version of a plan shows what changes first`() {
+        Store.set(context, used()); launch()
+        val text = plan.replace("- Sessions: 60", "- Sessions: 65")
+        CheckScreen.open(app, Draft.file(app, "riya.md", text)); idle()
+        expect("What changed"); expect("60 sessions are now 65"); shot("27-changes")
+        val marks = app.state.marks
+        tap("Use the new plan"); assertEquals(65, app.state.g("Math practice").total); assertEquals(marks, app.state.marks); assertEquals(1, app.state.plans.size)
+        CheckScreen.open(app, Draft.file(app, "riya.md", text)); idle(); expect("Nothing changed")
+    }
+
+    @Test fun `sessions without a mark are asked about`() {
+        Store.set(context, stateWith(since = today.minusDays(3))); launch()
+        expect("without a mark"); shot("28-unmarked"); tap("Mark"); shot("29-unmarked-list")
+        val n = app.planner.unmarked().size
+        tap("Done"); assertEquals(n - 1, app.planner.unmarked().size)
+    }
+
+    // ---- alerts ----
+
+    private fun alert(key: String, kind: String, slot: String?) = Intent(context, AlertReceiver::class.java).putExtra("key", key).putExtra("kind", kind).putExtra("title", "T").putExtra("text", "X").putExtra("slot", slot).putExtra("short", 15)
+    private fun shown() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+
+    @Test fun `alarms come at the minute, ten minutes before`() {
+        Store.set(context, stateWith())
+        val want = today.plusDays(1).atTime(18, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+        val a = alarms.single { it.triggerAtTime == want }
+        val i = shadowOf(a.operation).savedIntent
+        assertEquals("Spanish classes 2 starts in 10 minutes", i.getStringExtra("title")); assertEquals("6:15 PM to 7 PM. Talk about your work", i.getStringExtra("text"))
+        AlertReceiver().onReceive(context, i)
+        val n = shown().single(); assertEquals(3, n.actions.size); assertEquals(listOf("Start", "15 min only", "Can’t"), n.actions.map { it.title.toString() })
+    }
+
+    @Test fun `buttons on the notification work without opening the app`() {
+        Store.set(context, stateWith())
+        val slot = "${Store.get(context).g("Spanish classes").id}|$today"
+        AlertReceiver().onReceive(context, alert("start|$slot", "START", slot))
+        shadowOf(shown().single().actions[2].actionIntent).savedIntent.let { AlertReceiver().onReceive(context, it) }
+        assertEquals(Status.MISSED, Store.get(context).marks[slot]!!.status)
+        assertTrue("1 day later" in shown().single().extras.getString("android.text")!!)
+        // The question afterwards stays away, because the answer is known.
+        val count = shown().size; AlertReceiver().onReceive(context, alert("ask|$slot", "ASK", slot)); assertEquals(count, shown().size)
+        // The backup plan still comes, and its button counts as the short version.
+        AlertReceiver().onReceive(context, alert("backup|$slot", "BACKUP", slot))
+        shadowOf(shown().single().actions[0].actionIntent).savedIntent.let { AlertReceiver().onReceive(context, it) }
+        assertEquals(Status.SHORT, Store.get(context).marks[slot]!!.status); assertEquals(0, shown().size)
+    }
+
+    @Test fun `alarms are set again after a restart and cleared when nothing is planned`() {
+        Store.set(context, stateWith())
+        val m = shadowOf(context.getSystemService(AlarmManager::class.java))
+        val n = m.scheduledAlarms.size; assertTrue(n in 10..60)
+        RestartReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED)); assertEquals(n, m.scheduledAlarms.size)
+        Store.update(context) { Actions.removePlan(it, it.plans.single().id) }
+        assertEquals(0, m.scheduledAlarms.size)
+    }
+
+    @Test fun `a damaged save is kept aside, never thrown away`() {
+        File(context.filesDir, "state.json").writeText("{broken")
+        assertEquals(AppState(), Store.get(context))
+        assertEquals("{broken", context.filesDir.listFiles()!!.single { it.name.startsWith("state-damaged") }.readText())
+    }
+
+    @Test fun `text shared from another app opens as a plan`() {
+        Store.set(context, stateWith()); launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "## Goal: Chess"))
+        expect("Paste a plan"); assertEquals("## Goal: Chess", all().filterIsInstance<EditText>().single().text.toString())
+    }
+
+    @Test fun `reading is refused anywhere but GitHub`() {
+        val e = runCatching { GitHub.get("https://example.com/a.md") }.exceptionOrNull(); assertTrue(e is GitHub.Failure)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun `small phones and large text still fit`() {
+        Store.set(context, used()); launch()
+        shot("small-today"); tap("Week"); shot("small-week"); tap("Goals"); shot("small-goals")
+        app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-goal")
+        app.show(HoursScreen(app, false)); idle(); shot("small-hours"); app.show(ReviewScreen(app)); idle(); shot("small-review")
+        app.reset(PlansScreen(app)); idle(); shot("small-plans"); Sheets.extraClasses(app, null); idle(); shot("small-extra")
+    }
+}

@@ -1,0 +1,94 @@
+package app.goaltracker.core
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Saves and loads everything the app remembers, on the phone and in backup files.
+ * People's progress lives in this format: only ever add fields, give new ones a default when they
+ * are missing, and raise [VERSION] with a step in [upgrade] if the meaning of an old one changes.
+ */
+object StateJson {
+    const val VERSION = 1
+    private const val APP = "goal-tracker"
+
+    fun write(s: AppState): String = JSONObject().apply {
+        put("app", APP); put("version", VERSION); put("setUp", s.setUp); put("nextId", s.nextId)
+        put("plans", arr(s.plans) { p -> obj("id" to p.id, "name" to p.name, "source" to p.source.name, "url" to p.url, "readOn" to p.readOn.toString()) })
+        put("goals", arr(s.goals) { g ->
+            obj("id" to g.id, "planId" to g.planId, "since" to g.since.toString(), "target" to g.target?.toString(), "added" to g.added,
+                "byHand" to JSONArray(g.changedByHand.map { it.name }), "gone" to g.gone, "paused" to g.paused, "spec" to spec(g.spec))
+        })
+        put("marks", arr(s.marks.values) { m ->
+            obj("slot" to m.slot, "goal" to m.goalId, "date" to m.date.toString(), "status" to m.status.name, "number" to m.number, "title" to m.title, "at" to m.at, "length" to m.length, "extra" to m.extra)
+        })
+        put("moves", arr(s.moves.values) { m -> obj("slot" to m.slot, "date" to m.date.toString(), "at" to m.at, "length" to m.length) })
+        put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
+        put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
+        put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
+        put("settings", s.settings.let { x ->
+            obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
+                "daysOff" to JSONArray(x.daysOff.map { it.toString() }),
+                "fixed" to arr(x.fixed) { b -> obj("name" to b.name, "days" to days(b.days), "from" to b.from, "to" to b.to) })
+        })
+    }.toString()
+
+    /** Throws [IllegalArgumentException] with words for the person when the text isn't a backup of this app. */
+    fun read(text: String): AppState {
+        val o = try { JSONObject(text) } catch (_: Exception) { throw IllegalArgumentException("This file isn’t a Goal Tracker backup.") }
+        require(o.optString("app") == APP) { "This file isn’t a Goal Tracker backup." }
+        require(o.optInt("version", 1) <= VERSION) { "This backup is from a newer version of the app. Update the app first." }
+        try { return state(upgrade(o)) } catch (e: Exception) { throw IllegalArgumentException("This backup is damaged and can’t be read.", e) }
+    }
+
+    private fun upgrade(o: JSONObject): JSONObject = o
+
+    private fun state(o: JSONObject) = AppState(
+        plans = o.list("plans") { Plan(it.getInt("id"), it.getString("name"), SourceKind.valueOf(it.getString("source")), it.str("url"), it.date("readOn")!!) },
+        goals = o.list("goals") {
+            Goal(it.getInt("id"), it.getInt("planId"), readSpec(it.getJSONObject("spec")), it.date("since")!!, it.date("target"), it.optInt("added", 0),
+                it.strings("byHand").map(Field::valueOf).toSet(), it.optBoolean("gone", false), it.optBoolean("paused", false))
+        },
+        marks = o.list("marks") {
+            Mark(it.getString("slot"), it.getInt("goal"), it.date("date")!!, Status.valueOf(it.getString("status")), it.int("number"), it.str("title"), it.int("at"), it.getInt("length"), it.optBoolean("extra", false))
+        }.associateBy { it.slot },
+        moves = o.list("moves") { Move(it.getString("slot"), it.date("date")!!, it.int("at"), it.int("length")) }.associateBy { it.slot },
+        extras = o.list("extras") { Extra(it.getInt("id"), it.getInt("goal"), it.date("date")!!, it.int("at")) },
+        events = o.list("events") { Event(it.getInt("id"), it.getString("name"), it.date("date")!!, it.getInt("from"), it.getInt("to")) },
+        tests = o.list("tests") { ShortTest(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.optBoolean("done", false)) },
+        settings = o.optJSONObject("settings")?.let { x ->
+            val d = Settings()
+            Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),
+                x.list("fixed") { FixedBlock(it.getString("name"), readDays(it.strings("days")), it.getInt("from"), it.getInt("to")) },
+                x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true))
+        } ?: Settings(),
+        setUp = o.optBoolean("setUp", false),
+        nextId = o.optInt("nextId", 1),
+    )
+
+    private fun spec(s: GoalSpec) = obj(
+        "name" to s.name, "kind" to s.kind.name, "total" to s.total, "length" to s.length, "days" to s.days?.let(::days), "perWeek" to s.perWeek, "at" to s.at,
+        "atByDay" to JSONObject().apply { s.atByDay.forEach { (d, t) -> put(d.name, t) } }, "part" to s.part.name, "start" to s.start?.toString(), "deadline" to s.deadline?.toString(),
+        "milestone" to s.milestone, "backup" to s.backup?.let { obj("text" to it.text, "length" to it.length, "at" to it.at) },
+        "titles" to JSONArray(s.titles), "done" to JSONArray(s.doneAlready.sorted()),
+    )
+
+    private fun readSpec(o: JSONObject) = GoalSpec(
+        o.getString("name"), GoalKind.valueOf(o.getString("kind")), o.int("total"), o.int("length"), if (o.has("days")) readDays(o.strings("days")) else null, o.int("perWeek"), o.int("at"),
+        o.optJSONObject("atByDay")?.let { t -> t.keys().asSequence().associate { DayOfWeek.valueOf(it) to t.getInt(it) } }.orEmpty(), DayPart.valueOf(o.optString("part", "ANY")),
+        o.date("start"), o.date("deadline"), o.str("milestone"), o.optJSONObject("backup")?.let { Backup(it.getString("text"), it.getInt("length"), it.int("at")) },
+        o.strings("titles"), o.optJSONArray("done")?.let { a -> (0 until a.length()).map(a::getInt).toSet() }.orEmpty(),
+    )
+
+    private fun days(d: Set<DayOfWeek>) = JSONArray(d.sorted().map { it.name })
+    private fun readDays(l: List<String>): Set<DayOfWeek> = l.map(DayOfWeek::valueOf).toSortedSet()
+    private fun obj(vararg p: Pair<String, Any?>) = JSONObject().apply { for ((k, v) in p) if (v != null) put(k, v) }
+    private fun <T> arr(l: Collection<T>, f: (T) -> JSONObject) = JSONArray().apply { l.forEach { put(f(it)) } }
+    private fun <T> JSONObject.list(k: String, f: (JSONObject) -> T): List<T> = optJSONArray(k)?.let { a -> (0 until a.length()).map { f(a.getJSONObject(it)) } }.orEmpty()
+    private fun JSONObject.strings(k: String): List<String> = optJSONArray(k)?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
+    private fun JSONObject.str(k: String): String? = if (has(k) && !isNull(k)) getString(k) else null
+    private fun JSONObject.int(k: String): Int? = if (has(k) && !isNull(k)) getInt(k) else null
+    private fun JSONObject.date(k: String): LocalDate? = str(k)?.let(LocalDate::parse)
+}

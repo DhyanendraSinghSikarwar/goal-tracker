@@ -1,0 +1,60 @@
+# Goal Tracker
+
+Android app in Kotlin. It reads a plan file (Markdown), places every session in the day around fixed hours, alerts before a session, tracks done and missed, and shows how far finish dates move. It is for anyone with a plan file, so nothing in the app, the template or the tests may be about one person.
+
+## Must not change
+
+- **The signing key.** Phones only accept an update signed with the same key. It lives in two repository secrets (`SIGNING_KEY`, `SIGNING_PASSWORD`) and with the owner. Never print it, commit it or make a new one.
+- **The app id** `app.goaltracker.planner`. With another id, phones treat it as another app and the progress is gone.
+- **Saved progress.** `state.json` on people's phones was written by older versions. `StateJson.kt` must keep reading them. Give new fields a default. For a bigger change, raise the version number in the file, convert the old form, and add a test with a file in the old form.
+- **Read-only GitHub.** The app sends only GET, only to `api.github.com` and `raw.githubusercontent.com`, with no login. `GitHubLink.mayRead` guards this.
+- **Marks survive a new plan.** When a plan is read again, sessions already done stay done. `Actions.usePlan` does this, and tests cover it.
+
+## Layout
+
+- `core/`: all the thinking, in plain Kotlin with no Android. Dates and times come in as arguments; nothing in here reads the clock.
+  - `PlanParser.kt`, `Times.kt`: the plan file, and reading days, times and lengths
+  - `Model.kt`: `AppState` and everything in it, all immutable
+  - `DayLayout.kt`: finds room in a day around sleep, fixed hours and events
+  - `Planner.kt`: walks day by day from an `AppState`: sessions, finish dates, real pace, catch-up, advice
+  - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
+  - `Alerts.kt`: which alerts are due and what they say
+  - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
+- `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
+  - `Store.kt`: the only place that saves. Every save sets the alarms again
+  - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
+  - `MainActivity.kt`: which screen shows, back, undo, permissions, files
+  - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
+- `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
+
+To add something a person can do: write it in `Actions.kt` with a test, then add a screen that shows the moved dates before saving (`Sheets.kt` has the pattern) and saves through `app.change(...)`, which gives an Undo.
+
+## Run the tests
+
+```sh
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+This needs the Android SDK and Google's Maven server. Some cloud sessions can't reach that server. There, don't look for a way around it. Use these two, and let GitHub do the full build:
+
+```sh
+./gradlew -PcoreOnly :core:test
+cd tools/local-check && SCREENS=/tmp/screens ../../gradlew test
+```
+
+The second compiles the app against a copy of Android from Maven Central, taps through the screens, and saves a picture of each one in the folder in `SCREENS`. Look at the pictures after changing a screen.
+
+On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it and waits for a real alert (`tools/emulator-test.sh`).
+
+## Release
+
+1. Raise `code` by 1 and set `name` in `version.properties`.
+2. Push to `main`. `.github/workflows/release.yml` runs the checks, builds and signs the install file, and publishes `v<name>` with `goal-tracker.apk`.
+
+It stops when the signing secrets are missing, and does nothing when that version is already released. `signing-certificate.sha256`, once it exists, holds the fingerprint that every release must match.
+
+## Style
+
+- Text in the app: short, plain and kind. Say what happened and which date moves. A missed session is never scolded.
+- Check a new screen with large text too; `AppTest` has a run for that and fails when text is cut off.
+- Warnings in `core` fail the build.
