@@ -2,6 +2,19 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 11,
+   "name": "1.4.6",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.6.apk",
+   "size": 990895,
+   "sha256": "09b7bd146bcce12a4c9e9d2e9b989589123786b3ffae5a836931dae6fdefcd02",
+   "minSdk": 26,
+   "notes": [
+    "Your week: hours done and planned for each goal, and which goal is behind",
+    "Find any session by a word in its name or note"
+   ]
+  },
+  {
    "code": 10,
    "name": "1.4.5",
    "date": "2026-12-28",
