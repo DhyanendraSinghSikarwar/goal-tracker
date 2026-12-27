@@ -27,6 +27,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
   - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
   - `Updates.kt`: the list of published versions, and which one to offer
+  - `Planner.week`, `behind` and `find`: the look back and the search
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.

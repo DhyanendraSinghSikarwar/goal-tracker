@@ -316,6 +316,19 @@ class AppTest {
         all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); rare("ontinue next time."); tapPart("ontinue next time."); tap("No note"); assertFalse(app.sheetOpen)
     }
 
+    // ---- the week and the search ----
+
+    @Test fun `a word finds a session, and the week shows the hours`() {
+        Store.set(context, used()); launch()
+        tap("Goals"); tap("Find a session")
+        val box = all().filterIsInstance<EditText>().single()
+        box.setText("introduce"); idle(); expect("Spanish classes 1"); expect("Done, "); shot("68-find")
+        box.setText("math"); idle(); expect("These are the first 40"); layout(); box.setText("zebra"); idle(); expect("No session has these words")
+        box.setText("garden 9"); idle(); all().first { it.contentDescription?.startsWith("Garden project 9,") == true }.performClick(); idle(); assertTrue(app.sheetOpen); app.closeSheet()
+        app.show(ReviewScreen(app)); idle(); expect("Your week"); expect("is behind most"); shot("69-week"); tap("Week before"); expect(" of "); expect("planned"); expect("Week after"); shot("70-week-before")
+        Store.update(context) { it.copy(look = Look(Theme.DARK, Accent.GREEN)) }; app.back(); idle(); app.show(ReviewScreen(app)); idle(); shot("70b-week-dark")
+    }
+
     // ---- profile and settings ----
 
     @Test fun `it asks for a name once and greets with it`() {
@@ -596,7 +609,7 @@ class AppTest {
     @Test fun `week, review and plans`() {
         Store.set(context, used()); launch()
         tap("Week"); shot("21-week"); tap("Next week"); tap("Week before"); tap("Week before"); shot("22-last-week")
-        tap("Goals"); tap("Look back at 2 weeks"); expect("Your last 2 weeks"); shot("23-review"); app.back(); idle()
+        tap("Goals"); tap("Look back at your week"); expect("Your week"); shot("23-review"); app.back(); idle()
         tap("Plans"); expect("riya.md"); shot("24-plans")
         tap("Add a plan"); expect("Your other plans stay"); app.back(); idle()
         app.show(GitHubScreen(app)); idle(); shot("25-github"); tap("Find plans"); expect("isn’t a GitHub link"); app.back(); idle()

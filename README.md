@@ -8,6 +8,8 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
 - **Timer:** starts from a session or its alert, goes on when the app is closed, and asks at the end whether you finished.
 - **Notes:** write where you stopped. The app shows it the next time.
+- **Your week:** hours done and planned for each goal, and the goal that is behind most.
+- **Find:** any session by a word in its name or note.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.
 - **Other changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
