@@ -27,6 +27,8 @@ A new version installs over the old one and keeps your progress.
 
 Start from [the template](docs/plan-file/template.md). [The format guide](docs/plan-file/PLAN_FORMAT.md) lists everything a plan can hold. You can also give that guide to an assistant such as Claude, together with a course outline, and ask it for a plan file. The app has a button that copies it.
 
+The quickest way: [CREATE_SCHEDULE_PROMPT.md](CREATE_SCHEDULE_PROMPT.md) has a ready prompt that lets Claude or another assistant ask about your goals and hours and write the file, and a second one for later changes.
+
 ## Signing key
 
 Android only installs an update that is signed with the same key as the version on the phone. So the key is made once, and kept.
