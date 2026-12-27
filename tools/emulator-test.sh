@@ -138,7 +138,7 @@ if adb shell ping -c 1 -W 5 api.github.com 2>/dev/null | head -1 | grep -qF "(12
   echo "::warning::This machine points api.github.com at itself. Reading one file by its link, not the repo's list."
   LINK=$LINK/blob/main/README.md
 fi
-tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
+tap "Plans"; tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
 tap "github.com/name/repo"; adb shell input text "$LINK"; sleep 1
 # The network or GitHub can fail for a moment. The app says so, and a person would tap again.
 for n in 10 20 40 60 0; do
