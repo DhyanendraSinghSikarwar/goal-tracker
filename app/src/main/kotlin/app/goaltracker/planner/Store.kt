@@ -43,6 +43,7 @@ object Store {
         }
         keep(state)
         Alarms.reschedule(app, state)
+        NextWidget.refresh(app)
     }
 
     private fun keep(state: AppState) { cached = state; Words.clock24 = state.settings.clock24 }

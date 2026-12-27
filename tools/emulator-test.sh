@@ -32,6 +32,17 @@ open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity
 # Taps the first of these texts that is on the screen.
 any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
 
+# How bright the ground is just left of a text, from 0 to 765.
+ground() {
+  local at; at=$(screen | python3 -c '
+import re,sys,html
+b=[re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n) for n in re.findall(r"<node [^>]*>", sys.stdin.read()) if "text=\""+sys.argv[1] in html.unescape(n)][-1]
+l,t,r,d=map(int,b.groups()); print(l-12,(t+d)//2)' "$1")
+  adb exec-out screencap > "$OUT/raw"; python3 -c '
+import struct,sys
+d=open(sys.argv[1],"rb").read(); w,h=struct.unpack("<II",d[:8]); x,y=map(int,sys.argv[2:4]); o=len(d)-w*h*4+(y*w+x)*4; print(sum(d[o:o+3]))' "$OUT/raw" $at; rm -f "$OUT/raw"
+}
+
 # The app asks for a name once.
 no_name() { sleep 1; if screen | grep 'text="Skip"' > /dev/null; then shot name; tap "Skip"; fi; }
 
@@ -174,6 +185,19 @@ tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder
 any "Use this folder" "Select"; sleep 2; if screen | grep -i 'text="Allow"' > /dev/null; then tap "Allow"; fi
 for i in $(seq 1 15); do adb shell ls /sdcard/Documents | grep "goal-tracker-.*json" && break; [ "$i" = 15 ] && { echo "No backup in the folder."; shot failed; exit 1; }; sleep 1; done
 wait_for "Saved today"; shot 8-backup
+# The widget, where the home screen lets an app offer one.
+for _ in 1 2 3; do screen | grep "Add the next session" > /dev/null && break; adb shell input swipe 500 700 500 1500; sleep 1; done
+if screen | grep "Add the next session" > /dev/null; then
+  tap "Home screen*"; sleep 3; shot 8-widget-offer; any "Add automatically" "Add to home screen" "Add"; sleep 3
+  adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop "$PKG"; sleep 1; shot 8-widget
+  if screen | grep "Drawing 1" > /dev/null; then
+    LIGHT=$(ground "Drawing 1"); open_app; tap "You"; for _ in 1 2 3; do screen | grep 'text="Dark"' > /dev/null && break; adb shell input swipe 500 1200 500 700; sleep 1; done
+    tap "Dark"; adb shell input keyevent KEYCODE_HOME; sleep 3; shot 8-widget-dark; DARK=$(ground "Drawing 1")
+    echo "The widget's ground, light and dark: $LIGHT and $DARK of 765"
+    [ "$LIGHT" -gt 400 ] && [ "$DARK" -lt 360 ] || { echo "The widget doesn't follow the theme."; exit 1; }
+  else echo "::warning::The widget isn't on the first page of the home screen."; fi
+  open_app
+fi
 if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!

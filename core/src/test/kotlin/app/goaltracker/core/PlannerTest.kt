@@ -494,6 +494,14 @@ class PlannerTest {
         assertEquals(d(1, 4), Planner(did, d(1, 5)).find("Spanish 2").first { it.number == 2 }.date)
     }
 
+    @Test fun `the widget names the next session`() {
+        val s = fresh.copy(setUp = true)
+        assertEquals("Add a plan", Glance.of(AppState(), sun3.atTime(9, 0)).name)
+        assertEquals(Glance("Tomorrow, 7 AM", "Practice 1", "1 h 30", Planner(s, d(1, 5)).sessionsOn(d(1, 5)).first().slot), Glance.of(s, d(1, 4).atTime(23, 0)).copy(name = "Practice 1"))
+        assertEquals("Now, until 8:30 AM", Glance.of(s, d(1, 4).atTime(7, 30)).top)
+        assertEquals("6:15 PM", Glance.of(s, d(1, 4).atTime(8, 30)).top)
+    }
+
     // ---- into the next session, and several classes in one ----
 
     private fun Planner.open(name: String, on: LocalDate) = sessionsOn(on).single { it.goal.spec.name == name && it.status == null }

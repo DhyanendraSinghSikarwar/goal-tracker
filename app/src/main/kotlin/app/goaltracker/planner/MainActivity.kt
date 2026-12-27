@@ -29,7 +29,6 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import app.goaltracker.core.Accent
 import app.goaltracker.core.AppState
-import app.goaltracker.core.Palette
 import app.goaltracker.core.Planner
 import app.goaltracker.core.Theme
 import java.time.LocalDate
@@ -125,7 +124,7 @@ class MainActivity : Activity() {
 
     override fun onPause() { Updater.watcher = null; super.onPause() }
 
-    override fun onStop() { AutoBackup.save(this, state); super.onStop() }
+    override fun onStop() { AutoBackup.save(this, state); NextWidget.refresh(this); super.onStop() }
 
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
 
@@ -159,16 +158,15 @@ class MainActivity : Activity() {
     /** Takes the theme, the accent and the text size from the settings. True when something changed. */
     private fun useLook(): Boolean {
         val l = state.look
-        val dark = when (l.theme) { Theme.DARK -> true; Theme.LIGHT -> false; Theme.PHONE -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
-        val accent = if (l.accent == Accent.PHONE && Build.VERSION.SDK_INT >= 31) getColor(android.R.color.system_accent1_300) and 0xFFFFFF else l.accent.color
-        val key = Triple(dark, accent, l.text)
+        val p = lookOf(this, l)
+        val key = Triple(p.dark, p.accent to p.vivid, l.text)
         if (key == lookNow) return false
         lookNow = key
-        Colors.use(Palette(dark, accent))
+        Colors.use(p)
         ui.textScale = l.text.scale
         @Suppress("DEPRECATION") run { window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER }
         // Dark signs on a light bar. The signs at the bottom can only change since Android 8.1's theme, and by hand since 8.0.
-        val signs = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val signs = if (p.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = signs }
         return true
     }

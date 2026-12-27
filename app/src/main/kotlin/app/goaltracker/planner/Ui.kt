@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -31,7 +32,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import app.goaltracker.core.Accent
 import app.goaltracker.core.Goal
+import app.goaltracker.core.Look
 import app.goaltracker.core.Palette
+import app.goaltracker.core.Theme
 import app.goaltracker.core.Tone
 import app.goaltracker.core.Words
 import java.time.DayOfWeek
@@ -70,6 +73,12 @@ object Colors {
 
     /** Goals get a colour by their order in the app, so it never changes. */
     fun of(goal: Goal, all: List<Goal>): Tone = tones[maxOf(0, all.indexOfFirst { it.id == goal.id }) % tones.size]
+}
+
+/** The colours for what the person chose, and for how the phone looks now. The app and the widget share it. */
+fun lookOf(c: Context, l: Look): Palette {
+    val dark = when (l.theme) { Theme.DARK -> true; Theme.LIGHT -> false; Theme.PHONE -> c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
+    return Palette(dark, if (l.accent == Accent.PHONE && Build.VERSION.SDK_INT >= 31) c.getColor(android.R.color.system_accent1_300) and 0xFFFFFF else l.accent.color)
 }
 
 enum class Weight(val file: String) { REGULAR("regular"), SEMI("semibold"), BOLD("bold"), HEAVY("extrabold") }
