@@ -2,6 +2,20 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 15,
+   "name": "1.4.10",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.10.apk",
+   "size": 1028175,
+   "sha256": "bc95a6ba341b4620b49a806c5c73a06e6635b47c6289447d62fd73b2e1cea0e3",
+   "minSdk": 26,
+   "notes": [
+    "A month view under \"Week\". Tap a day to open it",
+    "Small things to do, with a box to tick. What isn't done moves to the next day",
+    "The plan of the day as a morning alert. Turn it on under \"You\""
+   ]
+  },
+  {
    "code": 14,
    "name": "1.4.9",
    "date": "2026-12-28",
