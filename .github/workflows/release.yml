@@ -66,7 +66,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           export SIGNING_KEY_FILE="$RUNNER_TEMP/release.p12"
-          printf '%s' "$KEY" | base64 -d > "$SIGNING_KEY_FILE"
+          printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$SIGNING_KEY_FILE"
           trap 'rm -f "$SIGNING_KEY_FILE"' EXIT
           ./gradlew :app:assembleRelease
           mkdir -p dist
