@@ -32,11 +32,13 @@ object StateJson {
         put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
         put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
         put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
+        put("notes", arr(s.notes) { n -> obj("goal" to n.goalId, "number" to n.number, "title" to n.title, "date" to n.date.toString(), "text" to n.text) })
+        put("todos", arr(s.todos) { t -> obj("id" to t.id, "text" to t.text, "date" to t.date.toString(), "done" to t.done?.toString()) })
         put("profile", obj("name" to s.profile.name, "goal" to s.profile.goal, "date" to s.profile.date?.toString(), "picture" to s.profile.picture))
         put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name))
         put("settings", s.settings.let { x ->
             obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
-                "quietFrom" to x.quiet?.from, "quietTo" to x.quiet?.to, "weekStart" to x.weekStart.name, "clock24" to x.clock24,
+                "quietFrom" to x.quiet?.from, "quietTo" to x.quiet?.to, "weekStart" to x.weekStart.name, "clock24" to x.clock24, "morning" to x.morning,
                 "daysOff" to JSONArray(x.daysOff.map { it.toString() }),
                 "fixed" to arr(x.fixed, ::block))
         })
@@ -69,12 +71,14 @@ object StateJson {
         extras = o.list("extras") { Extra(it.getInt("id"), it.getInt("goal"), it.date("date")!!, it.int("at")) },
         events = o.list("events") { Event(it.getInt("id"), it.getString("name"), it.date("date")!!, it.getInt("from"), it.getInt("to")) },
         tests = o.list("tests") { ShortTest(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.optBoolean("done", false)) },
+        notes = o.list("notes") { Note(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.getString("text")) },
+        todos = o.list("todos") { Todo(it.getInt("id"), it.getString("text"), it.date("date")!!, it.date("done")) },
         settings = o.optJSONObject("settings")?.let { x ->
             val d = Settings()
             Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),
                 x.list("fixed", ::readBlock),
                 x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true),
-                x.int("quietFrom")?.let { f -> x.int("quietTo")?.let { Range(f, it) } }, x.str("weekStart")?.let(DayOfWeek::valueOf) ?: d.weekStart, x.optBoolean("clock24", false))
+                x.int("quietFrom")?.let { f -> x.int("quietTo")?.let { Range(f, it) } }, x.str("weekStart")?.let(DayOfWeek::valueOf) ?: d.weekStart, x.optBoolean("clock24", false), x.int("morning"))
         } ?: Settings(),
         profile = o.optJSONObject("profile")?.let { Profile(it.optString("name"), it.optString("goal"), it.date("date"), it.str("picture")) } ?: Profile(),
         look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL)) } ?: Look(),

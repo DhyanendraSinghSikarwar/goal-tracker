@@ -31,18 +31,36 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val body = column().apply {
             if (date == today) notices()?.let { add(it) }
             add(shares(sessions), if (childCount == 0) 0 else 14)
+            todos()?.let { add(it, 14) }
             timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
             val lost = sessions.filter { it.at == null && it.status == null }
             for (s in lost) add(row(dot(Colors.of(s.goal, state.goals).dot), column(text("${s.goal.spec.name} doesn’t fit today", 16f, Weight.BOLD), note(s.shiftedFor?.let { "$it takes its time, and nothing else is free. It moves to the end." } ?: "No free time is left. It moves to the end."), gap = 2).grow())
                 .box(Colors.ROSE, 14).pad(14, 12).tap { Sheets.session(app, s) }, 8)
             if (sessions.isEmpty()) add(note(if (date in state.settings.daysOff) "A day off. Nothing is planned." else "No sessions on this day."), 12)
             add(second("Something came up") { Sheets.cameUp(app, date) }, 16)
+            add(second("Add something to do") { Sheets.todo(app, null, date) }, 8)
         }
         val moves = row(arrow(Icon.BACK, "Day before") { go(-1) }, arrow(Icon.NEXT, "Next day") { go(1) }, gap = 0)
         moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
         val label = when (date) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; today.minusDays(1) -> "Yesterday"; else -> Words.dayLong(date.dayOfWeek) }
         val name = state.profile.name
         frame(label, if (date == today && name.isNotEmpty()) "Hi $name, it’s ${Words.dateLong(date)}" else Words.dateLong(date), body, corner = moves)
+    }
+
+    /** Small things without a time. A tap on the box ticks one, a tap on its words changes it. */
+    private fun todos(): View? = ui.run {
+        val list = state.todosOn(date, today)
+        if (list.isEmpty()) return@run null
+        column(heading("To do"), *list.map { t ->
+            val done = t.done != null
+            val box = FrameLayout(context).apply {
+                background = shape(if (done) Colors.INK else Colors.CARD, 8, Colors.INK)
+                if (done) addView(icon(Icon.YES, Colors.ON_INK, 16, 3f), FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            }
+            val tick = FrameLayout(context).apply { addView(box, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); isSelected = done }
+                .tap(if (done) "Not done yet: ${t.text}" else "Done: ${t.text}") { app.change(if (done) null else "Done: ${t.text}") { Actions.tickTodo(it, t.id, today) } }
+            row(tick, text(if (done) strike(t.text) else t.text, 16f, color = if (done) Colors.MUTED else Colors.INK).pad(4, 12).tap("Change ${t.text}") { Sheets.todo(app, t) }.grow(), gap = 0)
+        }.toTypedArray())
     }
 
     private fun go(days: Long) { date = date.plusDays(days); followsToday = date == today; app.refresh(true) }
@@ -64,8 +82,10 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         if (YouScreen.asksName(app)) out += column(text("What should the app call you?", 16f, Weight.BOLD), note("Your name stays on this phone."), row(pill("Add my name", Colors.INK, Colors.ON_INK) { Sheets.name(app) }, pill("Skip", Colors.CARD) { YouScreen.nameAsked(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12)
         if (AutoBackup.failed(app)) out += row(column(text("The backup stopped", 16f, Weight.BOLD), note("The folder can’t be reached any more."), gap = 2).grow(), pill("Fix", Colors.INK, Colors.ON_INK) { Sheets.backups(app) }).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 10)
         else if (AutoBackup.offer(app, state)) out += column(text("Keep your progress safe", 16f, Weight.BOLD), note("It is only on this phone. The app can save a copy by itself each day."), row(pill("Choose a folder", Colors.INK, Colors.ON_INK) { Sheets.backups(app) }, pill("No", Colors.CARD) { AutoBackup.noOffer(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12)
+        val timer = Focus.current(app)
+        if (timer != null) out += row(column(text(timer.name, 16f, Weight.BOLD, Colors.ON_INK), text(if (timer.paused) "The timer is paused" else "The timer runs", 14f, color = Colors.ON_INK), gap = 2).grow(), pill("Open", Colors.ACCENT) { app.show(FocusScreen(app, timer.slot)) }).box(Colors.INK, 16).pad(14, 10)
         // The time of a session is over: ask, and keep asking until there is an answer.
-        val open = planner.waiting(app.nowMinutes())
+        val open = planner.waiting(app.nowMinutes()).filter { it.slot != timer?.slot }
         open.firstOrNull()?.let { s ->
             val day = when (s.date) { today -> ""; today.minusDays(1) -> "Yesterday, "; else -> "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}, " }
             val habit = s.goal.isHabit
@@ -153,7 +173,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
                 val url = places.singleOrNull()?.url
                 row(icon(if (places.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
             }
-            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), where).grow(), tag).apply {
+            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), if (s.status == null) state.note(s.goal.id, s.number)?.let { text("Note: ${it.text}", 13.5f, color = ink) } else null, where).grow(), tag).apply {
                 box(if (missed) Colors.PAPER else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
                 tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
             })
@@ -206,10 +226,12 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
     override fun build(): View = ui.run {
         val end = monday.plusDays(6)
         val body = column().apply {
+            add(MonthScreen.choice(app, false, monday))
             for (n in 0L..6L) {
                 val d = monday.plusDays(n)
                 val chips = Flow(app, 6, 6)
                 for (e in state.events.filter { it.date == d }) chips.addView(chip("${e.name} ${Words.time(e.from)}", Colors.FIXED, Colors.INK, null))
+                for (t in state.todosOn(d, today).filter { it.done == null }) chips.addView(chip("To do: ${t.text}", Colors.CARD, Colors.INK, Colors.LINE).apply { tap("To do: ${t.text}, ${Words.dateLong(d)}") { Sheets.todo(app, t) } })
                 for (s in planner.sessionsOn(d)) {
                     val tone = Colors.of(s.goal, state.goals)
                     val time = s.at?.let { " ${Words.time(it)}" } ?: ""
@@ -245,6 +267,58 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
     }
 }
 
+/** A month at a glance: a dot for each session. A tap opens the day. */
+class MonthScreen(app: MainActivity, private var first: LocalDate) : Screen(app) {
+    override val tab = Icon.WEEK
+
+    override fun build(): View = ui.run {
+        val start = state.settings.weekOf(first)
+        val next = first.plusMonths(1)
+        val body = column().apply {
+            add(choice(app, true, if (today >= first && today < next) today else first))
+            add(LinearLayout(context).apply { for (n in 0L..6L) addView(text(Words.day(start.plusDays(n).dayOfWeek), 13f, Weight.SEMI, Colors.MUTED, center = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }, 14)
+            var d = start
+            while (d < next) {
+                add(LinearLayout(context).apply { repeat(7) { addView(cell(d), LinearLayout.LayoutParams(0, dp(62), 1f)); d = d.plusDays(1) } }, 4)
+            }
+            val ends = state.goals.filter { it.active && !it.isHabit }.map(planner::forecast).filter { f -> !f.finished && f.onSchedule?.let { it >= first && it < next } == true }.sortedBy { it.onSchedule }
+            val events = state.events.filter { it.date >= first && it.date < next }.sortedBy { it.date }
+            if (ends.isNotEmpty()) { add(heading("Finishes this month"), 18); for (f in ends) add(line(f.goal.spec.name, f.onSchedule!!, Colors.of(f.goal, state.goals).dot), 8) }
+            if (events.isNotEmpty()) { add(heading("Also in this month"), 18); for (e in events) add(line(e.name, e.date, Colors.FIXED_DOT), 8) }
+        }
+        val moves = row(arrow(Icon.BACK, "Month before") { first = first.minusMonths(1); app.refresh(true) }, arrow(Icon.NEXT, "Next month") { first = first.plusMonths(1); app.refresh(true) }, gap = 0)
+        moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        frame("${Words.month(first)} ${first.year}", "Tap a day to open it", body, corner = moves)
+    }
+
+    private fun line(name: String, on: LocalDate, color: Int) = ui.run {
+        row(dot(color), text(name, 16f, Weight.BOLD).grow(), text(Words.date(on), 16f).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }).pad(0, 6)
+            .tap("$name, ${Words.date(on)}") { app.reset(TodayScreen(app, on)) }
+    }
+
+    private fun cell(d: LocalDate): View = ui.run {
+        if (d.month != first.month) return@run View(context)
+        val sessions = planner.sessionsOn(d).filter { it.at != null || it.status != null }
+        val now = d == today
+        column(text("${d.dayOfMonth}", 15f, if (now) Weight.HEAVY else Weight.SEMI, center = true)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; if (now) box(Colors.CREAM, 12, Colors.ACCENT); pad(0, 5)
+            // What was missed is grey. A very full day shows its first eight.
+            for (l in sessions.take(8).chunked(4)) add(row(*l.map { dot(if (it.status == Status.MISSED) Colors.LINE else Colors.of(it.goal, state.goals).dot, 7) }.toTypedArray(), gap = 3).apply { gravity = Gravity.CENTER }, 4)
+        }.tap("${Words.dateLong(d)}, ${if (sessions.isEmpty()) "nothing planned" else Words.count(sessions.size, "session")}") { app.reset(TodayScreen(app, d)) }
+    }
+
+    private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
+        FrameLayout(context).apply { addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }.tap(label, action)
+    }
+
+    companion object {
+        /** Goes between the week and the month around [day]. */
+        fun choice(app: MainActivity, month: Boolean, day: LocalDate): View = app.ui.choice(listOf(false to "Week", true to "Month"), month) { m ->
+            if (m != month) app.reset(if (m) MonthScreen(app, day.withDayOfMonth(1)) else WeekScreen(app, app.state.settings.weekOf(day)))
+        }
+    }
+}
+
 class GoalsScreen(app: MainActivity) : Screen(app) {
     override val tab = Icon.GOALS
 
@@ -277,7 +351,9 @@ class GoalsScreen(app: MainActivity) : Screen(app) {
                 add(line())
             }
             if (courses.isNotEmpty()) add(note("The strong colour is done, the next is one month from now, and the faintest is two months, if you keep to the plan."), 12)
-            add(second("Look back at 2 weeks") { app.show(ReviewScreen(app)) }, 14)
+            add(main("Add a goal") { app.show(GoalForm(app)) }, 14)
+            add(second("Look back at your week") { app.show(ReviewScreen(app)) }, 14)
+            if (courses.isNotEmpty()) add(second("Find a session") { app.show(FindScreen(app)) }, 8)
         }
         frame("Goals", Words.dateLong(today), body)
     }
@@ -302,11 +378,15 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
                 val (planned, did) = planner.recent(g)
                 add(column(text("$did of $planned", 34f, Weight.HEAVY), text("done in the last 4 weeks. One missed day doesn’t reset anything.")).box(Colors.ACCENT, 20).pad(18, 16))
             } else finish(planner.forecast(g))
+            val own = state.plans.firstOrNull { it.id == g.planId }?.source == SourceKind.BY_HAND
             add(heading("Plan"), 22)
+            if (own) add(setting("Name", g.spec.name) { Sheets.rename(app, g) }, 8)
+            if (own && !g.isHabit) add(setting("Topics", if (g.spec.titles.isEmpty()) "none yet" else Words.count(g.spec.titles.size, "topic")) { Sheets.topics(app, g) }, 8)
             add(setting("Days", Words.days(g.days).replaceFirstChar { it.uppercase() }) { Sheets.days(app, g) }, 8)
             add(setting("Time", Words.timeOf(g.spec).replaceFirstChar { it.uppercase() }) { Sheets.time(app, g) }, 8)
             add(setting("Length", Words.length(g.length)) { Sheets.length(app, g) }, 8)
             if (!g.isHabit) add(setting("Sessions", "${g.total}${if (g.added != 0) " (${if (g.added > 0) "+" else ""}${g.added} in the app)" else ""}") { Sheets.extraClasses(app, g) }, 8)
+            if (!g.isHabit) add(setting("All sessions", "${planner.forecast(g).done} done") { app.show(SessionsScreen(app, g.id)) }, 8)
             if (!g.isHabit) add(setting("Needed for", g.spec.milestone ?: "nothing yet") { Sheets.milestone(app, g) }, 8)
             add(setting("Backup plan", g.spec.backup?.text ?: "none yet") { Sheets.backup(app, g) }, 8)
             // What comes next, and where to practise it.
@@ -317,6 +397,7 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
             }
             add(second("I did one more today") { app.change("One more ${g.spec.name} done") { Actions.didOneMore(it, g.id, today, app.nowMinutes()) } }, 18)
             add(second(if (g.paused) "Start again" else "Pause this goal") { app.change(if (g.paused) "Started again" else "Paused") { Actions.pause(it, g.id, !g.paused) } }, 8)
+            if (own) add(second("Remove this goal") { Sheets.confirm(app, "Remove ${g.spec.name}?", "Everything you marked in it goes too.", "Remove") { app.back(); app.change("${g.spec.name} removed") { Actions.removeOwn(it, g.id) } } }, 8)
         }
         frame(g.spec.name, state.plans.firstOrNull { it.id == g.planId }?.name, body, back = app::back)
     }
@@ -368,29 +449,55 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
     }
 }
 
-class ReviewScreen(app: MainActivity) : Screen(app) {
+class ReviewScreen(app: MainActivity, private var monday: LocalDate = app.state.settings.weekOf(LocalDate.now())) : Screen(app) {
     override fun build(): View = ui.run {
-        val from = today.minusDays(13)
-        val advice = planner.advice()
+        val now = state.settings.weekOf(today)
+        val week = planner.week(monday, app.nowMinutes())
+        val advice = if (monday == now) planner.advice() else null
         val body = column().apply {
-            var any = false
-            for (g in state.goals.filter { it.active }) {
-                val (planned, did) = planner.recent(g, 13)
-                if (planned == 0 && did == 0) continue
-                any = true
-                val name = text(g.spec.name, 16f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-                val b = bar(listOf(Colors.of(g, state.goals).dot to did.toFloat()), maxOf(planned, did).toFloat()).apply { layoutParams = LinearLayout.LayoutParams(0, dp(16), 1.1f) }
-                add(row(name, b, text("$did of $planned", 16f, Weight.BOLD).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(dp(72), WRAP_CONTENT) }, gap = 8).pad(0, 8))
+            add(row(second("Week before") { monday = monday.minusDays(7); app.refresh(true) }.grow(), if (monday < now) second("Week after") { monday = monday.plusDays(7); app.refresh(true) }.grow() else null, gap = 8))
+            if (week.isEmpty()) add(text(if (monday == now) "Nothing to look back at yet this week." else "Nothing was planned in this week."), 14)
+            else {
+                val planned = week.sumOf { it.planned }; val done = week.sumOf { it.done }
+                add(column(text(if (done == 0) "0 h" else Words.length(done), 34f, Weight.HEAVY), text("done of ${Words.length(planned)} planned${if (monday == now) " so far" else ""}")).box(Colors.ACCENT, 20).pad(18, 14), 12)
+                for (w in week.sortedByDescending { it.planned }) add(column(
+                    row(text(w.goal.spec.name, 16f, Weight.BOLD).grow(), text("${if (w.done == 0) "0" else Words.length(w.done)} of ${Words.length(w.planned)}", 16f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }),
+                    bar(listOf(Colors.of(w.goal, state.goals).dot to w.done.toFloat()), maxOf(w.planned, w.done).toFloat()), gap = 7).pad(0, 9).tap("${w.goal.spec.name}, ${Words.length(w.done)} of ${Words.length(w.planned)}") { app.show(GoalScreen(app, w.goal.id)) }, 4)
             }
-            if (!any) add(text("Nothing to look back at yet. Come back after your first week."))
+            if (monday == now) planner.behind()?.let { f ->
+                add(column(text("${f.goal.spec.name} is behind most", 18f, Weight.BOLD), text(if (f.neverAtPace) "At your pace it has no finish date." else "At your pace it finishes on ${Words.dateYear(f.expected!!, today)}, ${Words.count(f.daysLate, "day")} later than planned."), pill("See how to catch up", Colors.INK, Colors.ON_INK) { app.show(GoalScreen(app, f.goal.id)) }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).also { it.topMargin = dp(8) } }, gap = 6).box(Colors.CREAM, 20, Colors.ACCENT).pad(18, 16), 16)
+            }
             if (advice != null) {
-                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 19f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned}. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.ACCENT, 20).pad(18, 16), 16)
+                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 18f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned} in 4 weeks. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.PALE, 20).pad(18, 16), 14)
                 add(main("Move it to ${Words.dayLong(advice.to)}") { app.change("${advice.goal.spec.name} moved to ${Words.dayLong(advice.to)}") { Actions.followEdits(it, Actions.moveEvery(it, advice.goal.id, advice.from, advice.to, advice.at), today) } }, 12)
                 add(second("Keep ${Words.dayLong(advice.from)}") { app.back() }, 8)
-            } else if (any) add(note("No weekday stands out as a problem."), 14)
+            }
         }
-        frame("Your last 2 weeks", "${Words.date(from)} to ${Words.date(today)}", body, back = app::back)
+        frame("Your week", "${Words.date(monday)} to ${Words.date(if (monday == now) today else monday.plusDays(6))}", body, back = app::back)
     }
+}
+
+/** Finds sessions by any word in their name, their goal's name or their note. */
+class FindScreen(app: MainActivity) : Screen(app) {
+    private var query = ""
+
+    override fun build(): View = ui.run {
+        val results = column()
+        fun fill() {
+            results.removeAllViews()
+            val list = planner.find(query, MOST)
+            if (query.isNotBlank() && list.isEmpty()) results.add(note("No session has these words."))
+            for (f in list) {
+                results.add(Sheets.run { found(app, f, true) }, 2)
+                results.add(line())
+            }
+            if (list.size == MOST) results.add(note("These are the first $MOST. Type one more word to see fewer."), 10)
+        }
+        fill()
+        frame("Find a session", null, column(field("A topic, like joins", query) { query = it; fill() }, results.top(10)), back = app::back)
+    }
+
+    private companion object { const val MOST = 40 }
 }
 
 class PlansScreen(app: MainActivity) : Screen(app) {
@@ -402,11 +509,12 @@ class PlansScreen(app: MainActivity) : Screen(app) {
             for (p in state.plans) {
                 val from = when (p.source) { SourceKind.GITHUB -> "GitHub"; SourceKind.FILE -> "Uploaded file"; SourceKind.PASTED -> "Pasted text"; SourceKind.BY_HAND -> "Made in the app" }
                 val goals = state.goals.filter { it.planId == p.id && !it.gone }.joinToString(", ") { it.spec.name }
-                add(column(text(p.name, 17f, Weight.BOLD), note("$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
+                add(column(text(p.name, 17f, Weight.BOLD), note(if (p.source == SourceKind.BY_HAND) from else "$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
                     Flow(app, 8, 8).apply { listOf(
                         if (p.source == SourceKind.GITHUB) pill(if (busy == p.id) "Reading…" else "Refresh", Colors.ACCENT) { refresh(p.id, p.name, p.url!!) }
+                        else if (p.source == SourceKind.BY_HAND) pill("Add a goal", Colors.ACCENT) { app.show(GoalForm(app)) }
                         else pill("Upload a new version", Colors.ACCENT) { app.pickPlan(p.id) },
-                        if (p.source == SourceKind.GITHUB) null else pill("Get the prompt to change it", Colors.CARD) { Sheets.assistant(app, true, first = true) },
+                        if (p.source == SourceKind.GITHUB || p.source == SourceKind.BY_HAND) null else pill("Get the prompt to change it", Colors.CARD) { Sheets.assistant(app, true, first = true) },
                         pill("Remove", Colors.CARD) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).filterNotNull().forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
             }
             add(main("Add a plan") { app.show(StartScreen(app)) }, 14)

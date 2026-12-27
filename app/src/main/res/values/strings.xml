@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Goal Tracker</string>
+    <string name="widget_name">Next session</string>
+    <string name="widget_what">The session that is on now or comes next. A tap opens it.</string>
 </resources>

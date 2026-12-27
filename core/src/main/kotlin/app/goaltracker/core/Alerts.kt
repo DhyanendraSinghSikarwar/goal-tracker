@@ -14,7 +14,7 @@ data class Alert(
     val slot: String? = null,
     val shortMinutes: Int? = null,
 ) {
-    enum class Kind { START, ASK, BACKUP, REVIEW, REOPEN }
+    enum class Kind { START, ASK, BACKUP, REVIEW, REOPEN, DAY }
 }
 
 object Alerts {
@@ -24,7 +24,9 @@ object Alerts {
         val out = mutableListOf<Alert>()
         for (n in 0L until days) {
             val date = now.toLocalDate().plusDays(n)
-            for (s in planner.sessionsOn(date)) {
+            val all = planner.sessionsOn(date)
+            set.morning?.let { at -> day(planner, date, all)?.let { (title, text) -> out += Alert("day|$date", Alert.Kind.DAY, date.atStartOfDay().plusMinutes(at.toLong()), title, text) } }
+            for (s in all) {
                 val at = s.at ?: continue
                 val name = label(s)
                 val start = date.atStartOfDay().plusMinutes(at.toLong())
@@ -52,6 +54,15 @@ object Alerts {
         // Alerts are only planned for two weeks. Say so before they run out.
         val last = soon.lastOrNull()?.time ?: return soon
         return soon + Alert("reopen", Alert.Kind.REOPEN, last, "Open the app to keep your alerts", "Alerts are planned two weeks ahead.")
+    }
+
+    /** The plan of one day in two lines, or null when nothing is planned. */
+    private fun day(planner: Planner, date: LocalDate, all: List<Session>): Pair<String, String>? {
+        val open = all.filter { it.status == null && it.at != null }
+        val todos = planner.state.todosOn(date, planner.today).filter { it.done == null }
+        if (open.isEmpty() && todos.isEmpty()) return null
+        val count = listOfNotNull(if (open.isEmpty()) null else Words.count(open.size, "session"), if (todos.isEmpty()) null else Words.count(todos.size, "thing") + " to do")
+        return "Today: ${count.joinToString(" and ")}" to (open.map { "${Words.time(it.at!!)} ${label(it)}" } + todos.map { it.text }).joinToString("\n")
     }
 
     /** "Two Sum and 2 more", or null when the plan doesn't say where to practise. */

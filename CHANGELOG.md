@@ -2,6 +2,36 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.10 (28 Dec 2026)
+- A month view under "Week". Tap a day to open it
+- Small things to do, with a box to tick. What isn't done moves to the next day
+- The plan of the day as a morning alert. Turn it on under "You"
+
+## 1.4.9 (28 Dec 2026)
+- Add a goal in the app, without a file, and change its name and topics later
+- See all sessions of a goal: what is done, and the day of each one still to do
+
+## 1.4.8 (28 Dec 2026)
+- Help under "You": short answers, and a button that takes you to the right place
+- A short guide for new users
+- Delete everything and start again
+- If something fails, share the details. They hold nothing about your goals
+
+## 1.4.7 (28 Dec 2026)
+- A home screen widget with your next session, in the colours you chose
+
+## 1.4.6 (28 Dec 2026)
+- Your week: hours done and planned for each goal, and which goal is behind
+- Find any session by a word in its name or note
+
+## 1.4.5 (28 Dec 2026)
+- Timer: start a session, see the time left, and say at the end if you finished the topic
+- Notes: write where you stopped and see it the next time
+
+## 1.4.4 (28 Dec 2026)
+- Made for Android 16, so phones have less reason to warn about the app
+- When a phone stops an update, the app says what happened
+
 ## 1.4.3 (28 Dec 2026)
 - Tap any session, on any day: "I can't do this one" sends it to the next session, and the later ones move by one
 - "I need one more session" repeats a class in the next session, and the later ones move by one

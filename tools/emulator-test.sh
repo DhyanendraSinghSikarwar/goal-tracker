@@ -32,6 +32,17 @@ open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity
 # Taps the first of these texts that is on the screen.
 any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
 
+# How bright the ground is just left of a text, from 0 to 765.
+ground() {
+  local at; at=$(screen | python3 -c '
+import re,sys,html
+b=[re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n) for n in re.findall(r"<node [^>]*>", sys.stdin.read()) if "text=\""+sys.argv[1] in html.unescape(n)][-1]
+l,t,r,d=map(int,b.groups()); print(l-12,(t+d)//2)' "$1")
+  adb exec-out screencap > "$OUT/raw"; python3 -c '
+import struct,sys
+d=open(sys.argv[1],"rb").read(); w,h=struct.unpack("<II",d[:8]); x,y=map(int,sys.argv[2:4]); o=len(d)-w*h*4+(y*w+x)*4; print(sum(d[o:o+3]))' "$OUT/raw" $at; rm -f "$OUT/raw"
+}
+
 # The app asks for a name once.
 no_name() { sleep 1; if screen | grep 'text="Skip"' > /dev/null; then shot name; tap "Skip"; fi; }
 
@@ -69,6 +80,7 @@ adb logcat -c || true # Android 8 sometimes refuses
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
 START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 300 ))" +%H:%M)
 LATER=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 1800 ))" +%H:%M)
+LAST=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 2700 ))" +%H:%M)
 PLAN="## Goal: Drawing
 - Sessions: 5
 - Length: 5 min
@@ -79,6 +91,11 @@ PLAN="## Goal: Drawing
 - Length: 10 min
 - Days: daily
 - Time: $LATER
+## Goal: Writing
+- Sessions: 5
+- Length: 10 min
+- Days: daily
+- Time: $LAST
 ## My day
 - Sleep: 3 AM to 3:30 AM
 - Free time: 1 hour
@@ -118,6 +135,9 @@ adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
 for t in Week Goals Plans You; do tap "$t"; shot "7-$t"; done
+tap "Week"; tap "Month"; wait_for "Tap a day to open it"; shot 7-Month
+tap "Today"; for _ in 1 2 3 4; do screen | grep "Add something to do" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
+tap "Add something to do"; tap "For example, call the dentist"; adb shell input text "Letter"; sleep 1; tap "Save"; wait_for "Letter"; shot 7-todo
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 LINK=github.com/octocat/Spoon-Knife
 # Some of GitHub's test machines point api.github.com at themselves, and the emulator takes that over. No app on
@@ -152,16 +172,35 @@ done
 adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shell cmd statusbar collapse
 # Without an answer nothing changes, and it asks again when the app is opened.
 adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?"; shot 8-asks-again
-tap "No, continue next time"; wait_for "New finish date"
+tap "No, continue next time"; wait_for "Where did you stop?"; tap "No note"
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
 # A class that can't be done goes to the next session, and can be put back.
 tap "Reading 2 at*"; shot 8-plan-changes; tap "I can’t do this one*"; wait_for "Reading goes to the next session"; tap "Put it back"; wait_for "Reading 2"
+# The timer goes on while the app is closed, and can be ended early.
+tap "Today"; tap "Writing 1 at*"; tap "Start the timer*"; wait_for "min more"; shot 8-timer
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell dumpsys notification --noredact > "$OUT/notifications.txt"; grep "Time left" "$OUT/notifications.txt" > /dev/null || { echo "The timer isn't among the notifications."; exit 1; }
+adb shell cmd statusbar expand-notifications; sleep 2; shot 8-timer-notification; adb shell cmd statusbar collapse
+adb shell am force-stop "$PKG"; open_app; wait_for "The timer runs"; tap "Open"; tap "I’m done"; tap "Yes, completed"; tap "No tests for this one"
 # The backup goes to a folder the person picks in Android's own window.
 adb shell mkdir -p /sdcard/Documents; tap "You"; for _ in 1 2 3; do screen | grep "Automatic backup" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
 tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder
 any "Use this folder" "Select"; sleep 2; if screen | grep -i 'text="Allow"' > /dev/null; then tap "Allow"; fi
 for i in $(seq 1 15); do adb shell ls /sdcard/Documents | grep "goal-tracker-.*json" && break; [ "$i" = 15 ] && { echo "No backup in the folder."; shot failed; exit 1; }; sleep 1; done
 wait_for "Saved today"; shot 8-backup
+# The widget, where the home screen lets an app offer one.
+for _ in 1 2 3; do screen | grep "Add the next session" > /dev/null && break; adb shell input swipe 500 700 500 1500; sleep 1; done
+if screen | grep "Add the next session" > /dev/null; then
+  tap "Home screen*"; sleep 3; shot 8-widget-offer; any "Add automatically" "Add to home screen" "Add"; sleep 3
+  adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop "$PKG"; sleep 1; shot 8-widget
+  if screen | grep "Drawing 1" > /dev/null; then
+    LIGHT=$(ground "Drawing 1"); open_app; tap "You"; for _ in 1 2 3; do screen | grep 'text="Dark"' > /dev/null && break; adb shell input swipe 500 1200 500 700; sleep 1; done
+    tap "Dark"; adb shell input keyevent KEYCODE_HOME; sleep 3; shot 8-widget-dark; DARK=$(ground "Drawing 1")
+    echo "The widget's ground, light and dark: $LIGHT and $DARK of 765"
+    [ "$LIGHT" -gt 400 ] && [ "$DARK" -lt 360 ] || { echo "The widget doesn't follow the theme."; exit 1; }
+  else echo "::warning::The widget isn't on the first page of the home screen."; fi
+  open_app
+fi
 if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
@@ -169,6 +208,12 @@ if [ -n "$NEXT" ]; then
   # The daily look runs while the app is closed, and a notification says that a version is out.
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7
   update_itself "$(ls "$NEXT" | sed -n 's/^goal-tracker-\(.*\)\.apk$/\1/p')"
+fi
+if [ -z "$NEXT" ]; then
+  # Starting again leaves an empty app, and that begins with the short guide.
+  tap "You"; for _ in 1 2 3 4 5; do screen | grep "Delete everything" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
+  tap "Delete everything*"; wait_for "Delete everything?"; shot 9-delete; tap "Delete everything"; wait_for "No plan yet"
+  adb shell am force-stop "$PKG"; open_app; wait_for "Your goals become a day"; shot 9-guide; tap "Skip"; wait_for "No plan yet"
 fi
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi

@@ -129,8 +129,13 @@ object Actions {
             if (n > 0) a.copy(number = n) else a
         })
         // Two marks must never share a number, or one done session would be lost.
+        // Notes go with their session too. A note whose session left the plan stays at its number, unless that one has its own.
+        val moved = after.notes.map { n ->
+            val g = after.goal(n.goalId)
+            if (n.title == null || g == null || g.gone) n else (g.spec.titles.indexOfFirst { it.equals(n.title, ignoreCase = true) } + 1).let { if (it > 0) n.copy(number = it) else n }
+        }.sortedByDescending { it.title?.equals(after.goal(it.goalId)?.title(it.number), ignoreCase = true) == true }.distinctBy { it.goalId to it.number }.sortedBy { it.date }
         val used = HashMap<Pair<Int, Int>, Int>()
-        return after.copy(marks = after.marks.mapValues { (_, m) ->
+        return after.copy(notes = moved, marks = after.marks.mapValues { (_, m) ->
             val g = after.goal(m.goalId)
             val same = m.status != Status.DONE && m.status != Status.PART || g == null || g.gone || before.goal(m.goalId)?.spec?.titles == g.spec.titles
             val now = m.classes.map { c ->
@@ -142,6 +147,33 @@ object Actions {
             }
             if (now == m.classes) m else m.copy(number = now.first().number, more = now.drop(1))
         })
+    }
+
+    // ---- goals made in the app ----
+
+    /** Adds a goal that was typed in the app. All of them share one plan. Null when one has that name already. */
+    fun addGoal(state: AppState, today: LocalDate, spec: GoalSpec): AppState? {
+        val plan = state.plans.firstOrNull { it.source == SourceKind.BY_HAND } ?: Plan(state.nextId, "My own goals", SourceKind.BY_HAND, readOn = today)
+        val first = state.plans.none { it.id == plan.id }
+        if (state.goals.any { it.planId == plan.id && it.spec.key == spec.key }) return null
+        val id = state.nextId + if (first) 1 else 0
+        val out = state.copy(plans = if (first) state.plans + plan else state.plans, goals = state.goals + Goal(id, plan.id, spec, since = today), nextId = id + 1)
+        return if (spec.kind == GoalKind.HABIT) out else out.copy(goals = out.goals.map { if (it.id == id) it.copy(target = Planner(out, today).forecast(it).onSchedule) else it })
+    }
+
+    /** Changes the name or the topics of such a goal. Its marks stay. Null when another one has the new name. */
+    fun editOwn(state: AppState, id: Int, today: LocalDate, change: (GoalSpec) -> GoalSpec): AppState? {
+        val g = state.goal(id) ?: return state
+        val spec = change(g.spec)
+        if (state.goals.any { it.id != id && it.planId == g.planId && it.spec.key == spec.key }) return null
+        return followEdits(state, renumber(state, state.copy(goals = state.goals.map { if (it.id == id) it.copy(spec = spec) else it })), today)
+    }
+
+    /** Its plan goes with the last one. */
+    fun removeOwn(state: AppState, id: Int): AppState {
+        val g = state.goal(id) ?: return state
+        val out = dropGoals(state, setOf(id))
+        return if (out.goals.any { it.planId == g.planId }) out else out.copy(plans = out.plans.filter { it.id != g.planId })
     }
 
     fun changes(before: AppState, after: AppState, planId: Int, today: LocalDate): List<PlanChange> {
@@ -183,6 +215,7 @@ object Actions {
     private fun dropGoals(s: AppState, ids: Set<Int>) = s.copy(
         goals = s.goals.filter { it.id !in ids }, marks = s.marks.filterValues { it.goalId !in ids },
         moves = s.moves.filterKeys { it.substringBefore('|').toInt() !in ids }, skips = s.skips.filterKeys { it.substringBefore('|').toInt() !in ids }, joins = s.joins.filterKeys { it.substringBefore('|').toInt() !in ids }, again = s.again.filter { it.goalId !in ids }, extras = s.extras.filter { it.goalId !in ids }, tests = s.tests.filter { it.goalId !in ids },
+        notes = s.notes.filter { it.goalId !in ids },
     )
 
     /** "3 a week" without days: spread over the week, on the days with most room. */
@@ -226,6 +259,13 @@ object Actions {
     fun unmark(state: AppState, slot: String): AppState {
         val old = state.marks[slot] ?: return state
         return state.copy(marks = state.marks - slot, tests = withoutTests(state, old))
+    }
+
+    /** Writes the note of a session, or takes it away when [text] is blank. */
+    fun note(state: AppState, goalId: Int, number: Int, today: LocalDate, text: String): AppState {
+        val g = state.goal(goalId) ?: return state
+        val rest = state.notes.filterNot { it.goalId == goalId && it.number == number }
+        return state.copy(notes = if (text.isBlank()) rest else rest + Note(goalId, number, g.title(number), today, text.trim()))
     }
 
     private fun withoutTests(state: AppState, m: Mark) = state.tests.filterNot { t -> t.goalId == m.goalId && m.classes.any { it.number == t.number } }
@@ -292,6 +332,17 @@ object Actions {
         state.copy(events = state.events + Event(state.nextId, name.ifBlank { "Busy" }, date, from, to), nextId = state.nextId + 1)
 
     fun removeEvent(state: AppState, id: Int): AppState = state.copy(events = state.events.filter { it.id != id })
+
+    // ---- small things to do once ----
+
+    fun addTodo(state: AppState, text: String, date: LocalDate): AppState = state.copy(todos = state.todos + Todo(state.nextId, text.trim(), date), nextId = state.nextId + 1)
+
+    fun editTodo(state: AppState, id: Int, text: String, date: LocalDate): AppState = state.copy(todos = state.todos.map { if (it.id == id) it.copy(text = text.trim(), date = date) else it })
+
+    /** Ticks it, or takes the tick off. */
+    fun tickTodo(state: AppState, id: Int, today: LocalDate): AppState = state.copy(todos = state.todos.map { if (it.id == id) it.copy(done = if (it.done == null) today else null) else it })
+
+    fun removeTodo(state: AppState, id: Int): AppState = state.copy(todos = state.todos.filter { it.id != id })
 
     fun dayOff(state: AppState, date: LocalDate, off: Boolean): AppState =
         state.copy(settings = state.settings.copy(daysOff = if (off) state.settings.daysOff + date else state.settings.daysOff - date))

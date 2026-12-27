@@ -37,6 +37,7 @@ object Words {
         }
     }
 
+    fun month(d: LocalDate): String = LONG[d.monthValue - 1]
     fun date(d: LocalDate): String = "${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}"
     fun dateYear(d: LocalDate, today: LocalDate): String = if (d.year == today.year || d.toEpochDay() - today.toEpochDay() in 0..183) date(d) else "${date(d)} ${d.year}"
     fun dateLong(d: LocalDate): String = "${dayLong(d.dayOfWeek)}, ${d.dayOfMonth} ${LONG[d.monthValue - 1]}"

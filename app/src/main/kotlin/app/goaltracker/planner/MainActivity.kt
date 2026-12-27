@@ -19,16 +19,18 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 import app.goaltracker.core.Accent
 import app.goaltracker.core.AppState
-import app.goaltracker.core.Palette
 import app.goaltracker.core.Planner
+import app.goaltracker.core.StateJson
 import app.goaltracker.core.Theme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -80,10 +82,18 @@ class MainActivity : Activity() {
         page = FrameLayout(this)
         root = FrameLayout(this).apply { setBackgroundColor(Colors.PAPER); addView(page) }
         setContentView(root)
+        // Since Android 15 an app draws under the bars and the keyboard. Before that these are zero.
+        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener { v, i ->
+            val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsets.CONSUMED
+        }
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         @Suppress("DEPRECATION", "UNCHECKED_CAST") val kept = lastNonConfigurationInstance as? List<Screen>
         when {
             kept != null -> { kept.forEach { it.app = this }; stack.addAll(kept); refresh(true) }
             state.setUp -> reset(TodayScreen(this))
+            saved == null && intent?.action != Intent.ACTION_SEND && GuideScreen.wanted(this) -> reset(GuideScreen(this))
             else -> { reset(StartScreen(this)); if (state.plans.isNotEmpty()) show(HoursScreen(this, true)) }
         }
         // Android closed the app in the background. What was typed comes back.
@@ -116,7 +126,7 @@ class MainActivity : Activity() {
 
     override fun onPause() { Updater.watcher = null; super.onPause() }
 
-    override fun onStop() { AutoBackup.save(this, state); super.onStop() }
+    override fun onStop() { AutoBackup.save(this, state); NextWidget.refresh(this); super.onStop() }
 
     override fun onDestroy() { worker.shutdown(); super.onDestroy() }
 
@@ -134,10 +144,14 @@ class MainActivity : Activity() {
         when {
             where == "review" -> show(ReviewScreen(this))
             where == "update" -> { Alarms.showUpdate(this, null); show(UpdateScreen(this)) }
-            where.startsWith("session:") -> { val slot = where.removePrefix("session:"); (-1L..1L).firstNotNullOfOrNull { n -> planner.sessionsOn(LocalDate.now().plusDays(n)).firstOrNull { it.slot == slot } }?.let { Sheets.session(this, it) } }
+            where.startsWith("session:") -> near(where.removePrefix("session:"))?.let { Sheets.session(this, it) }
+            where.startsWith("timer:") -> near(where.removePrefix("timer:"))?.let { if (it.status == null) { Focus.start(this, it); show(FocusScreen(this, it.slot)) } }
             where.startsWith("goal:") -> where.removePrefix("goal:").toIntOrNull()?.takeIf { state.goal(it) != null }?.let { show(GoalScreen(this, it)) }
         }
     }
+
+    /** The session with this place, from yesterday up to a week ahead. */
+    private fun near(slot: String) = (-1L..7L).firstNotNullOfOrNull { n -> planner.sessionsOn(planner.today.plusDays(n)).firstOrNull { it.slot == slot } }
 
     // ---- the look ----
 
@@ -146,16 +160,15 @@ class MainActivity : Activity() {
     /** Takes the theme, the accent and the text size from the settings. True when something changed. */
     private fun useLook(): Boolean {
         val l = state.look
-        val dark = when (l.theme) { Theme.DARK -> true; Theme.LIGHT -> false; Theme.PHONE -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
-        val accent = if (l.accent == Accent.PHONE && Build.VERSION.SDK_INT >= 31) getColor(android.R.color.system_accent1_300) and 0xFFFFFF else l.accent.color
-        val key = Triple(dark, accent, l.text)
+        val p = lookOf(this, l)
+        val key = Triple(p.dark, p.accent to p.vivid, l.text)
         if (key == lookNow) return false
         lookNow = key
-        Colors.use(Palette(dark, accent))
+        Colors.use(p)
         ui.textScale = l.text.scale
-        window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER
+        @Suppress("DEPRECATION") run { window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER }
         // Dark signs on a light bar. The signs at the bottom can only change since Android 8.1's theme, and by hand since 8.0.
-        val signs = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val signs = if (p.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = signs }
         return true
     }
@@ -295,6 +308,10 @@ class MainActivity : Activity() {
 
     /** The plan that the next picked file is a new version of. */
     private var newVersionOf: Int? = null
+
+    fun saveBackup() = saveFile("goal-tracker-backup-${LocalDate.now()}.json", "application/json", StateJson.write(state))
+
+    fun openAppSettings() = try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: ActivityNotFoundException) { toast("Open your phone’s settings, then Apps, then Goal Tracker.") }
 
     fun pickPlan(of: Int? = null) { newVersionOf = of; pickFile() }
     private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)

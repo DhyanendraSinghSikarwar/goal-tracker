@@ -1,5 +1,7 @@
 package app.goaltracker.planner
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -24,7 +26,6 @@ import app.goaltracker.core.Look
 import app.goaltracker.core.Profile
 import app.goaltracker.core.Range
 import app.goaltracker.core.Settings
-import app.goaltracker.core.StateJson
 import app.goaltracker.core.TextSize
 import app.goaltracker.core.Theme
 import app.goaltracker.core.Updates
@@ -67,19 +68,26 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(label("Text"), 14)
             add(choice(TextSize.entries.map { it to it.label }, state.look.text) { t -> look { it.copy(text = t) } }, 6)
 
+            val widgets = AppWidgetManager.getInstance(app)
+            if (widgets?.isRequestPinAppWidgetSupported == true) add(setting("Home screen", "Add the next session") { widgets.requestPinAppWidget(ComponentName(app, NextWidget::class.java), null, null) }, 14)
+
             add(heading("Alerts"), 24)
             add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
             add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
+            add(toggle("Plan of the day in the morning", s.morning != null) { on -> set { it.copy(morning = if (on) it.sleep.to else null) }; app.refresh() }, 8)
+            s.morning?.let { m -> add(setting("It comes at", Words.time(m)) { pickTime(m) { t -> set { it.copy(morning = t) } } }, 8) }
             add(setting("Quiet hours", s.quiet?.let { "${Words.time(it.from)} to ${Words.time(it.to)}" } ?: "Off") { Sheets.quiet(app) }, 8)
             add(setting("Sound and vibration", "In your phone’s settings") { app.openSounds() }, 8)
             if (Updater.available(app)) add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 8)
 
             add(heading("Your progress"), 24)
             add(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }, 8)
-            add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
+            add(setting("Save a backup", "All plans and marks") { app.saveBackup() }, 8)
             add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
+            add(setting("Delete everything", "Start again") { Sheets.deleteAll(app) }, 8)
 
             add(heading("The app"), 24)
+            add(setting("Help", "Questions and answers") { app.show(HelpScreen(app)) }, 8)
             if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
             add(setting("About", "Version ${app.version()}") { app.show(AboutScreen(app)) }, 8)
         }
