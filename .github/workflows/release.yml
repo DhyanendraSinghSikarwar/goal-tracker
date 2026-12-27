@@ -13,8 +13,6 @@ on:
     paths: [version.properties]
   workflow_dispatch:
 
-concurrency: release
-
 permissions:
   contents: write
 
@@ -44,8 +42,25 @@ jobs:
           openssl pkcs12 -in "$file" -passin env:PASSWORD -nokeys -out /dev/null 2>/dev/null || stop "SIGNING_PASSWORD doesn't open SIGNING_KEY. Copy both files again, each one whole."
           echo "Both secrets are there and belong together."
 
+  # Versions go out one after another, in the order they were pushed. Their checks can run side by side.
+  turn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: read
+    steps:
+      - name: Wait until earlier releases have ended
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            before=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?per_page=50" --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .status != \"completed\") | .run_number] | length") || before=unknown
+            [ "$before" = 0 ] && break
+            echo "Earlier releases still at work: $before"; sleep 60
+          done
+
   release:
-    needs: [check, key]
+    needs: [check, key, turn]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -125,6 +140,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Make it morning on the emulator
+        run: |
+          # The test plans sessions within the next hour, and those must not run into the night.
+          ahead=$(( 10 - 10#$(date -u +%H) )); [ $ahead -lt -12 ] && ahead=$(( ahead + 24 ))
+          echo "ZONE=Etc/GMT$(printf '%+d' $(( -ahead )))" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -132,6 +152,7 @@ jobs:
           target: default
           profile: pixel_5
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone ${{ env.ZONE }}
           script: bash tools/emulator-test.sh dist/goal-tracker.apk emulator-release app.goaltracker.planner before/goal-tracker.apk
       - uses: actions/upload-artifact@v4
         if: always()
@@ -181,6 +202,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Make it morning on the emulator
+        run: |
+          # The test plans sessions within the next hour, and those must not run into the night.
+          ahead=$(( 10 - 10#$(date -u +%H) )); [ $ahead -lt -12 ] && ahead=$(( ahead + 24 ))
+          echo "ZONE=Etc/GMT$(printf '%+d' $(( -ahead )))" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -188,6 +214,7 @@ jobs:
           target: default
           profile: pixel_5
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone ${{ env.ZONE }}
           script: bash tools/emulator-test.sh before/goal-tracker.apk emulator-told app.goaltracker.planner before/goal-tracker.apk "$NEXT"
       - uses: actions/upload-artifact@v4
         if: always()
