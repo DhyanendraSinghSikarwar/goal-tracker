@@ -26,6 +26,16 @@ jobs:
         env:
           SCREENS: ${{ github.workspace }}/screens
         run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+      - name: Try the release steps with a key made for this run only
+        run: |
+          bash tools/make-signing-key.sh "$RUNNER_TEMP/trial" > /dev/null
+          base64 -d < "$RUNNER_TEMP/trial/SIGNING_KEY.txt" > "$RUNNER_TEMP/trial.p12"
+          SIGNING_STORE_PASSWORD=$(cat "$RUNNER_TEMP/trial/SIGNING_PASSWORD.txt")
+          echo "::add-mask::$SIGNING_STORE_PASSWORD"
+          export SIGNING_STORE_PASSWORD SIGNING_KEY_FILE="$RUNNER_TEMP/trial.p12"
+          ./gradlew :app:assembleRelease
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          rm -rf "$RUNNER_TEMP/trial" "$RUNNER_TEMP/trial.p12"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

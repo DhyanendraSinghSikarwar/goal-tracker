@@ -60,6 +60,10 @@ adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 wait_for "Reading 1"; shot 6-after-update
 for t in Week Goals Plans; do tap "$t"; shot "7-$t"; done
+# A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
+tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
+tap "github.com/name/repo"; adb shell input text "github.com/octocat/Spoon-Knife"; sleep 1
+tap "Find plans"; wait_for "1 MD file in this place"; shot 8-github
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
 echo "All good."

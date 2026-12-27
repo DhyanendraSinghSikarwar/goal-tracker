@@ -44,7 +44,7 @@ cd tools/local-check && SCREENS=/tmp/screens ../../gradlew test
 
 The second compiles the app against a copy of Android from Maven Central, taps through the screens, and saves a picture of each one in the folder in `SCREENS`. Look at the pictures after changing a screen.
 
-On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it and waits for a real alert (`tools/emulator-test.sh`).
+On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, and reads a public repo (`tools/emulator-test.sh`). The log lists the words on each screen. The pictures are in the run's artifacts.
 
 ## Release
 
