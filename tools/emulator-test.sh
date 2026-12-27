@@ -58,6 +58,7 @@ if [[ "$NEXT" == live:* ]]; then
   for i in $(seq 1 40); do curl -fsS "$LIST" 2>/dev/null | grep -qF "\"${NEXT#live:}\"" && break; [ "$i" = 40 ] && { echo "The list doesn't name ${NEXT#live:}."; exit 1; }; sleep 20; done
 fi
 adb install -r "$FIRST"
+if [[ "$NEXT" == live:* ]]; then adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS; fi # as on a phone where the app is in use
 adb logcat -c || true # Android 8 sometimes refuses
 # Drawing starts in 5 minutes with an alert 3 minutes before, so that is due in about 2. It is over 10 minutes from now.
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
@@ -89,11 +90,8 @@ wait_for "Reading 1"; shot 4-today
 if [[ "$NEXT" == live:* ]]; then
   # The published version before this one looks at the real list. It must hear of the new one, and install it.
   tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
-  adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
   # It looked when it was opened. Stopping it by force would take its notifications away, so it is only left.
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7 || true
-  sleep 8; curl -s --compressed "$LIST" | grep '"name"'; timeout 60 "$(type -P adb)" root; sleep 3; adb shell "cat /data/data/$PKG/shared_prefs/updates.xml" | cut -c1-1500; echo; adb shell dumpsys notification --noredact | grep -E "NotificationRecord|android.title|importance=|AppSettings: $PKG" | head -20
-  adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"; sleep 3; shot look; adb logcat -d | grep -iE "goaltracker|JobSched" | tail -40 | cut -c1-250
   update_itself "${NEXT#live:}"
   exit 0
 fi
