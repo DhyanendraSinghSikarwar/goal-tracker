@@ -11,14 +11,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import app.goaltracker.core.Accent
 import app.goaltracker.core.Actions
 import app.goaltracker.core.AppState
+import app.goaltracker.core.Look
 import app.goaltracker.core.PlanParser
 import app.goaltracker.core.Planner
 import app.goaltracker.core.Range
 import app.goaltracker.core.SourceKind
 import app.goaltracker.core.StateJson
 import app.goaltracker.core.Status
+import app.goaltracker.core.TextSize
+import app.goaltracker.core.Theme
 import app.goaltracker.core.Updates
 import java.io.File
 import java.io.FileOutputStream
@@ -268,6 +272,14 @@ class AppTest {
 
     // ---- profile and settings ----
 
+    @Test fun `it asks for a name once and greets with it`() {
+        val asks = context.getSharedPreferences("profile", 0)
+        Store.set(context, stateWith()); launch(); expect("What should the app call you?"); shot("70-name-asked"); tap("Add my name")
+        all().filterIsInstance<EditText>().last().setText(" Riya "); shot("70-name"); tap("Save"); expect("Hi Riya, it’s"); assertFalse(sees("What should the app call you?")); shot("70-greeting")
+        control.pause().stop().destroy(); asks.edit().clear().commit(); Store.set(context, stateWith()); launch(); tap("Skip"); assertFalse(sees("What should the app call you?")); assertFalse(sees("Hi "))
+        control.pause().stop().destroy(); launch(); assertFalse(sees("What should the app call you?"))
+    }
+
     @Test fun `a profile is optional, stays in the save and shows what was done`() {
         Store.set(context, used()); launch(); tap("You"); expect("Add your name"); shot("71-you-empty")
         tap("Your profile"); shot("72-profile-empty")
@@ -282,6 +294,26 @@ class AppTest {
         // The debug build reads its updates from the computer, so it has no repo to show.
         if (Updates.repo(Files.text(context, "updates.txt")) == null) assertFalse(sees("On GitHub"))
         else { tap("Code and versions, On GitHub"); assertTrue(shadowOf(app).nextStartedActivity.data.toString().startsWith("https://github.com/")) }
+    }
+
+    /** The colour in the corner of a picture, which is the page itself. */
+    private fun ground(): Int { layout(); val v = content(); val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); return b.getPixel(3, 3) }
+
+    @Test fun `the theme, the colour and the text size change every screen`() {
+        Store.set(context, used()); launch(); assertEquals(0xFFFFFFFF.toInt(), ground())
+        tap("You"); tap("Dark"); assertEquals(0xFF151410.toInt(), ground()); assertTrue(sees("Your day")); shot("90-dark-you"); tap("Today"); shot("91-dark-today")
+        for (n in listOf("Week", "Goals", "Plans")) { tap(n); shot("92-dark-$n") }
+        app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("93-dark-goal"); app.back(); idle()
+        app.reset(TodayScreen(app)); idle(); all().first { it.contentDescription?.startsWith("Spanish classes") == true && it.contentDescription.contains(" at ") }.performClick(); idle(); shot("94-dark-session"); app.closeSheet()
+        app.show(UpdateScreen(app)); idle(); shot("95-dark-update"); app.back(); idle()
+        tap("You"); tap("Blue"); shot("96-dark-blue"); tap("Light"); expect("Your day"); shot("97-light-blue"); tap("Green"); tap("Today"); shot("98-light-green"); tap("You"); tap("Pink"); tap("Large"); shot("99-light-pink-large")
+        assertEquals(Look(Theme.LIGHT, Accent.PINK, TextSize.LARGE), app.state.look)
+        Store.forget(); assertEquals(Accent.PINK, Store.get(context).look.accent)
+    }
+
+    @Test @Config(qualifiers = "w393dp-h851dp-night-420dpi") fun `it follows a phone in dark mode`() {
+        Store.set(context, stateWith()); launch(); assertEquals(0xFF151410.toInt(), ground())
+        tap("You"); tap("My phone’s"); idle(); tap("Light"); assertEquals(0xFFFFFFFF.toInt(), ground()); tap("As my phone"); assertEquals(0xFF151410.toInt(), ground())
     }
 
     @Test fun `settings change what they say`() {
@@ -384,9 +416,9 @@ class AppTest {
 
     @Test fun `an assistant gets a prompt for a new schedule or a change`() {
         fun copied() = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-        launch(); tap("Let an assistant write it"); shot("80-assistant"); assertFalse(sees("Change mine")); tap("Copy the prompt")
+        launch(); shot("79-first-start"); tap("Get the prompt to make a schedule. Claude or another assistant asks about your goals and writes the file"); shot("80-assistant"); assertFalse(sees("Change mine")); tap("Copy the prompt")
         assertTrue(copied().startsWith("Help me make a schedule file")); assertTrue("## My day" in copied() && "Practise from" in copied() && "````" !in copied())
-        Store.set(context, stateWith()); app.reset(StartScreen(app)); idle(); tap("Let an assistant write it"); tap("Change mine"); shot("81-assistant-change"); tap("Send it to another app")
+        Store.set(context, stateWith()); app.reset(StartScreen(app)); idle(); shot("79-add"); tap("Get the prompt to make a schedule. Claude or another assistant asks about your goals and writes the file"); tap("Change mine"); shot("81-assistant-change"); tap("Send it to another app")
         val sent = shadowOf(app).nextStartedActivity.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.getStringExtra(Intent.EXTRA_TEXT)!!; assertTrue(sent.startsWith("Here is my schedule file"))
         // The example in the same file reads without a problem.
         val example = Regex("```markdown\\n(.*?)```", RegexOption.DOT_MATCHES_ALL).find(Files.text(context, "CREATE_SCHEDULE_PROMPT.md"))!!.groupValues[1]

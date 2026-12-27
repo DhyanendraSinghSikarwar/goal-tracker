@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Shader
@@ -20,10 +19,14 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.goaltracker.core.Accent
+import app.goaltracker.core.Look
 import app.goaltracker.core.Profile
 import app.goaltracker.core.Range
 import app.goaltracker.core.Settings
 import app.goaltracker.core.StateJson
+import app.goaltracker.core.TextSize
+import app.goaltracker.core.Theme
 import app.goaltracker.core.Updates
 import app.goaltracker.core.Words
 import java.io.ByteArrayOutputStream
@@ -42,11 +45,11 @@ class YouScreen(app: MainActivity) : Screen(app) {
             val left = p.date?.let { it.toEpochDay() - today.toEpochDay() }
             val goal = listOfNotNull(p.goal.ifEmpty { null }, p.date?.let { d -> Words.dateYear(d, today) + when { left!! > 1 -> ", in $left days"; left == 1L -> ", tomorrow"; left == 0L -> ", today"; else -> "" } }).joinToString("\n")
             add(row(avatar(app, p, 64), column(text(p.name.ifEmpty { "Add your name" }, 20f, Weight.HEAVY), text(goal.ifEmpty { "And your main goal, if you like" }, 15f), gap = 2).grow(), icon(Icon.NEXT, Colors.INK, 20), gap = 14)
-                .box(Colors.YELLOW, 20).pad(16, 16).tap("Your profile") { app.show(ProfileScreen(app)) })
+                .box(Colors.ACCENT, 20).pad(16, 16).tap("Your profile") { app.show(ProfileScreen(app)) })
             val t = planner.totals()
             val numbers = listOf(number(t.sessions, if (t.sessions == 1) "session done" else "sessions done"), number(t.minutes / 60, if (t.minutes / 60 == 1) "hour" else "hours"), number(t.goals, if (t.goals == 1) "goal finished" else "goals finished"))
             // Side by side, or under each other when the text is large.
-            add(if (resources.configuration.fontScale > 1.2f) column(*numbers.onEach { it.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) }.toTypedArray(), gap = 8) else row(*numbers.toTypedArray(), gap = 8), 10)
+            add(if (bigText) column(*numbers.onEach { it.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) }.toTypedArray(), gap = 8) else row(*numbers.toTypedArray(), gap = 8), 10)
 
             add(heading("Your day"), 24)
             add(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, 8)
@@ -54,6 +57,15 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(choice(listOf(DayOfWeek.MONDAY to "Mon", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun"), s.weekStart) { d -> set { it.copy(weekStart = d) } }, 6)
             add(label("Clock"), 14)
             add(choice(listOf(false to "6:30 PM", true to "18:30"), s.clock24) { on -> set { it.copy(clock24 = on) } }, 6)
+
+            add(heading("Look"), 24)
+            add(label("Theme"), 8)
+            fun look(change: (Look) -> Look) = app.change(null) { it.copy(look = change(it.look)) }
+            add(choice(listOf(Theme.PHONE to "As my phone", Theme.LIGHT to "Light", Theme.DARK to "Dark"), state.look.theme) { t -> look { it.copy(theme = t) } }, 6)
+            add(label("Colour"), 14)
+            add(Flow(app, 8, 8).apply { for (a in Accent.entries) if (a != Accent.PHONE) addView(swatch(a) { look { it.copy(accent = a) } }) else if (Build.VERSION.SDK_INT >= 31) addView((if (state.look.accent == a) pill(a.label, Colors.INK, Colors.ON_INK) { } else pill(a.label) { look { it.copy(accent = a) } }).apply { isSelected = state.look.accent == a }) }, 6)
+            add(label("Text"), 14)
+            add(choice(TextSize.entries.map { it to it.label }, state.look.text) { t -> look { it.copy(text = t) } }, 6)
 
             add(heading("Alerts"), 24)
             add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
@@ -74,6 +86,21 @@ class YouScreen(app: MainActivity) : Screen(app) {
         frame("You", null, body)
     }
 
+    companion object {
+        private fun prefs(c: Context) = c.getSharedPreferences("profile", Context.MODE_PRIVATE)
+        fun asksName(app: MainActivity) = app.state.profile.name.isEmpty() && !prefs(app).getBoolean("asked", false)
+        fun nameAsked(c: Context) = prefs(c).edit().putBoolean("asked", true).apply()
+    }
+
+    private fun swatch(a: Accent, action: () -> Unit) = ui.run {
+        val on = state.look.accent == a
+        FrameLayout(app).apply {
+            background = shape(Colors.PAPER, 24, if (on) Colors.INK else Colors.LINE, if (on) 3 else 1); pad(6, 6)
+            addView(View(app).apply { background = shape(Colors.full(a.color), 20) }, FrameLayout.LayoutParams(dp(36), dp(36)))
+            isSelected = on
+        }.tap("${a.label}${if (on) ", chosen" else ""}", action)
+    }
+
     private fun label(s: String) = ui.text(s, 15f, Weight.SEMI)
 
     private fun number(n: Int, what: String) = ui.run { column(text("$n", 26f, Weight.HEAVY), text(what, 13f)).box(Colors.PALE, 16).pad(12, 10).grow() }
@@ -84,7 +111,7 @@ fun Ui.avatar(app: MainActivity, p: Profile, size: Int): View {
     val pic = p.picture?.let { Pictures.read(it) }
     val v: View = if (pic != null) ImageView(app).apply { setImageBitmap(pic) }
     else FrameLayout(app).apply {
-        background = shape(Color.WHITE, size / 2)
+        background = shape(Colors.CARD, size / 2)
         addView(if (p.name.isEmpty()) icon(Icon.YOU, Colors.INK, size / 2) else text(p.name.take(1).uppercase(), size / 2.4f, Weight.HEAVY), FrameLayout.LayoutParams(if (p.name.isEmpty()) dp(size / 2) else WRAP_CONTENT, if (p.name.isEmpty()) dp(size / 2) else WRAP_CONTENT, Gravity.CENTER))
     }
     v.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
@@ -118,7 +145,7 @@ class AboutScreen(app: MainActivity) : Screen(app) {
     override fun build(): View = ui.run {
         val repo = Updates.repo(app.asset("updates.txt"))
         frame("About", null, column(
-            column(text("Goal Tracker", 24f, Weight.HEAVY), text("Version ${app.version()}")).box(Colors.YELLOW, 20).pad(18, 16),
+            column(text("Goal Tracker", 24f, Weight.HEAVY), text("Version ${app.version()}")).box(Colors.ACCENT, 20).pad(18, 16),
             text("It turns your plan into a day with set times, and shows how far each finish date moves."),
             note("Your plans, marks and profile stay on this phone. There is no account, no ads and no tracking. The app goes online only to read plans and its own updates from GitHub."),
             if (repo == null) null else setting("Code and versions", "On GitHub") { app.openWeb("https://github.com/$repo") },

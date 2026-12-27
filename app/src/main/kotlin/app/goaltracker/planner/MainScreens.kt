@@ -1,6 +1,5 @@
 package app.goaltracker.planner
 
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -42,7 +41,8 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val moves = row(arrow(Icon.BACK, "Day before") { go(-1) }, arrow(Icon.NEXT, "Next day") { go(1) }, gap = 0)
         moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
         val label = when (date) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; today.minusDays(1) -> "Yesterday"; else -> Words.dayLong(date.dayOfWeek) }
-        frame(label, Words.dateLong(date), body, corner = moves)
+        val name = state.profile.name
+        frame(label, if (date == today && name.isNotEmpty()) "Hi $name, it’s ${Words.dateLong(date)}" else Words.dateLong(date), body, corner = moves)
     }
 
     private fun go(days: Long) { date = date.plusDays(days); followsToday = date == today; app.refresh(true) }
@@ -54,31 +54,33 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
     private fun notices(): View? = ui.run {
         val out = mutableListOf<View>()
         app.alertTrouble()?.let { t ->
-            out += row(column(text(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Alerts are off" else "Alerts may come late", 16f, Weight.BOLD), note(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Allow notifications to hear about each session." else "Allow alarms, so they come at the right minute."), gap = 2).grow(), pill("Turn on", Colors.INK, Color.WHITE) { app.fixAlerts() })
-                .box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
+            out += row(column(text(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Alerts are off" else "Alerts may come late", 16f, Weight.BOLD), note(if (t == MainActivity.AlertTrouble.NOTIFICATIONS) "Allow notifications to hear about each session." else "Allow alarms, so they come at the right minute."), gap = 2).grow(), pill("Turn on", Colors.INK, Colors.ON_INK) { app.fixAlerts() })
+                .box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 10)
         }
         Updater.pending(app)?.let { r ->
-            out += row(column(text("Version ${r.name} is ready", 16f, Weight.BOLD), note("Your plans and marks stay."), gap = 2).grow(), pill("Update", Colors.INK, Color.WHITE) { app.show(UpdateScreen(app)) }).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
+            out += row(column(text("Version ${r.name} is ready", 16f, Weight.BOLD), note("Your plans and marks stay."), gap = 2).grow(), pill("Update", Colors.INK, Colors.ON_INK) { app.show(UpdateScreen(app)) }).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 10)
         }
-        if (AutoBackup.failed(app)) out += row(column(text("The backup stopped", 16f, Weight.BOLD), note("The folder can’t be reached any more."), gap = 2).grow(), pill("Fix", Colors.INK, Color.WHITE) { Sheets.backups(app) }).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
-        else if (AutoBackup.offer(app, state)) out += column(text("Keep your progress safe", 16f, Weight.BOLD), note("It is only on this phone. The app can save a copy by itself each day."), row(pill("Choose a folder", Colors.INK, Color.WHITE) { Sheets.backups(app) }, pill("No", Color.WHITE) { AutoBackup.noOffer(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 12)
+        // Asked once. The name is only used to greet the person.
+        if (YouScreen.asksName(app)) out += column(text("What should the app call you?", 16f, Weight.BOLD), note("Your name stays on this phone."), row(pill("Add my name", Colors.INK, Colors.ON_INK) { Sheets.name(app) }, pill("Skip", Colors.CARD) { YouScreen.nameAsked(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12)
+        if (AutoBackup.failed(app)) out += row(column(text("The backup stopped", 16f, Weight.BOLD), note("The folder can’t be reached any more."), gap = 2).grow(), pill("Fix", Colors.INK, Colors.ON_INK) { Sheets.backups(app) }).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 10)
+        else if (AutoBackup.offer(app, state)) out += column(text("Keep your progress safe", 16f, Weight.BOLD), note("It is only on this phone. The app can save a copy by itself each day."), row(pill("Choose a folder", Colors.INK, Colors.ON_INK) { Sheets.backups(app) }, pill("No", Colors.CARD) { AutoBackup.noOffer(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12)
         // The time of a session is over: ask, and keep asking until there is an answer.
         val open = planner.waiting(app.nowMinutes())
         open.firstOrNull()?.let { s ->
             val day = when (s.date) { today -> ""; today.minusDays(1) -> "Yesterday, "; else -> "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}, " }
             val habit = s.goal.isHabit
             val pills = listOfNotNull(
-                pill(if (habit) "Yes" else "Yes, completed", Colors.INK, Color.WHITE) { Sheets.done(app, s) },
-                if (habit) null else pill("No, continue next time", Color.WHITE) { Sheets.part(app, s) },
-                pill("I missed it", Color.WHITE) { Sheets.missed(app, s) },
+                pill(if (habit) "Yes" else "Yes, completed", Colors.INK, Colors.ON_INK) { Sheets.done(app, s) },
+                if (habit) null else pill("No, continue next time", Colors.CARD) { Sheets.part(app, s) },
+                pill("I missed it", Colors.CARD) { Sheets.missed(app, s) },
                 if (open.size > 1) pill("${open.size - 1} more to answer", Colors.CREAM) { Sheets.unmarked(app) } else null,
             )
             out += column(text(Alerts.question(s), 17f, Weight.BOLD), text(listOfNotNull(Alerts.label(s), s.title).joinToString(". "), 15f), note("$day${Words.time(s.at!!)} to ${Words.time(s.end!!)}").apply { setTextColor(Colors.INK) },
-                Flow(app, 8, 8).apply { pills.forEach(::addView) }.top(8), gap = 2).box(Colors.YELLOW, 18).pad(16, 14)
+                Flow(app, 8, 8).apply { pills.forEach(::addView) }.top(8), gap = 2).box(Colors.ACCENT, 18).pad(16, 14)
         }
         for (t in planner.testsDue()) {
             val g = state.goal(t.goalId) ?: continue
-            out += row(column(text("Short test, 10 min", 16f, Weight.BOLD), note("${g.spec.name} ${t.number}${t.title?.let { ": $it" } ?: ""}. Say it in your own words."), gap = 2).grow(), pill("Done", Color.WHITE) { app.change("Test done") { Actions.testDone(it, t) } })
+            out += row(column(text("Short test, 10 min", 16f, Weight.BOLD), note("${g.spec.name} ${t.number}${t.title?.let { ": $it" } ?: ""}. Say it in your own words."), gap = 2).grow(), pill("Done", Colors.CARD) { app.change("Test done") { Actions.testDone(it, t) } })
                 .box(Colors.of(g, state.goals).fill, 16).pad(14, 10)
         }
         if (out.isEmpty()) null else column(*out.toTypedArray(), gap = 8)
@@ -89,12 +91,12 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val parts = LinkedHashMap<String, Pair<Int, Int>>()
         fun put(name: String, color: Int, min: Int) { parts[name] = color to (parts[name]?.second ?: 0) + min }
         val busy = planner.busyOn(date)
-        for (b in busy) if (b.kind == DayLayout.Kind.SLEEP) put("Sleep", Colors.SLEEP, b.to - b.from)
+        for (b in busy) if (b.kind == DayLayout.Kind.SLEEP) put("Sleep", Colors.SLEEP_DOT, b.to - b.from)
         for (b in busy) if (b.kind != DayLayout.Kind.SLEEP) put(b.name, Colors.FIXED_DOT, b.to - b.from)
         for (s in sessions) if (s.at != null && s.status != Status.MISSED) put(s.goal.spec.name, Colors.of(s.goal, state.goals).dot, s.length)
         val used = DayLayout.merge(busy + sessions.filter { it.at != null && it.status != Status.MISSED }.map { DayLayout.Busy(it.at!!, minOf(DayLayout.DAY, it.end!!), "", DayLayout.Kind.SESSION) }).sumOf { it.to - it.from }
         val free = DayLayout.DAY - used
-        if (free > 0) put("Free", Colors.YELLOW, free)
+        if (free > 0) put("Free", Colors.VIVID, free)
         val words = parts.entries.joinToString("   ") { "${it.key} ${Words.length(it.value.second)}" }
         column(bar(parts.values.map { it.first to it.second.toFloat() }, parts.values.sumOf { it.second }.toFloat()), Flow(app, 12, 4).apply {
             for ((n, v) in parts) addView(row(dot(v.first), text("$n ${Words.length(v.second)}", 13.5f, Weight.SEMI), gap = 5))
@@ -114,7 +116,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             if (b.kind == DayLayout.Kind.SLEEP && b.from == 0) continue
             val until = if (b.kind == DayLayout.Kind.SLEEP) state.settings.sleep.to else b.to
             val dark = b.kind == DayLayout.Kind.SLEEP
-            val card = column(text(b.name, 16f, Weight.BOLD, if (dark) Color.WHITE else Colors.INK), text("until ${Words.time(until)}", 13.5f, color = if (dark) Color.WHITE else Colors.INK)).box(if (dark) Colors.SLEEP else Colors.FIXED, 14).pad(14, 9)
+            val card = column(text(b.name, 16f, Weight.BOLD, if (dark) Colors.ON_SLEEP else Colors.INK), text("until ${Words.time(until)}", 13.5f, color = if (dark) Colors.ON_SLEEP else Colors.INK)).box(if (dark) Colors.SLEEP else Colors.FIXED, 14).pad(14, 9)
             val event = state.events.firstOrNull { b.kind == DayLayout.Kind.EVENT && it.name == b.name && (it.date == date || it.date.plusDays(1) == date) }
             if (event != null) card.tap("${b.name}, change") { Sheets.event(app, event) }
             lines += Line(b.from, card)
@@ -124,12 +126,12 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val tone = Colors.of(s.goal, state.goals)
             val missed = s.status == Status.MISSED
             val tag = when {
-                s.status == Status.DONE -> pill("Done", Color.WHITE, tone.text)
-                s.status == Status.SHORT -> pill("Short", Color.WHITE, tone.text)
-                s.status == Status.PART -> pill("Continues", Color.WHITE, tone.text)
-                missed -> pill("Missed", Colors.RED, Color.WHITE)
-                s === next -> pill(if (at <= now) "Now" else "Next", Colors.INK, Color.WHITE)
-                date == today && s.end!! <= now -> pill("Finished?", Colors.INK, Color.WHITE)
+                s.status == Status.DONE -> pill("Done", Colors.CARD, tone.text)
+                s.status == Status.SHORT -> pill("Short", Colors.CARD, tone.text)
+                s.status == Status.PART -> pill("Continues", Colors.CARD, tone.text)
+                missed -> pill("Missed", Colors.RED, Colors.ON_INK)
+                s === next -> pill(if (at <= now) "Now" else "Next", Colors.INK, Colors.ON_INK)
+                date == today && s.end!! <= now -> pill("Finished?", Colors.INK, Colors.ON_INK)
                 else -> null
             }?.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
             val name = Alerts.label(s)
@@ -142,7 +144,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
                 row(icon(if (places.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
             }
             lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), where).grow(), tag).apply {
-                box(if (missed) Color.WHITE else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
+                box(if (missed) Colors.PAPER else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
                 tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
             })
         }
@@ -150,7 +152,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val used = DayLayout.merge(busy + sessions.filter { it.at != null }.map { DayLayout.Busy(it.at!!, minOf(DayLayout.DAY, it.end!!), "", DayLayout.Kind.SESSION) })
         var from = wake
         for (r in used + Range(DayLayout.DAY, DayLayout.DAY)) {
-            if (r.from - from >= 30) lines += Line(from, text("Free, ${Words.length(r.from - from)}", 14.5f, color = Colors.MUTED).box(Color.WHITE, 14, Color.parseColor("#CFCABC"), dashed = true).pad(14, 7))
+            if (r.from - from >= 30) lines += Line(from, text("Free, ${Words.length(r.from - from)}", 14.5f, color = Colors.MUTED).box(Colors.PAPER, 14, Colors.DASHED, dashed = true).pad(14, 7))
             from = maxOf(from, r.to)
         }
         lines.sortedBy { it.at }.map { l ->
@@ -197,7 +199,7 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
                     val tone = Colors.of(s.goal, state.goals)
                     val time = s.at?.let { " ${Words.time(it)}" } ?: ""
                     val (label, fill, ink, edge) = when {
-                        s.status == Status.MISSED -> Chip(strike(s.goal.spec.name), Color.WHITE, Colors.RED, Colors.RED)
+                        s.status == Status.MISSED -> Chip(strike(s.goal.spec.name), Colors.CARD, Colors.RED, Colors.RED)
                         s.status == Status.DONE -> Chip("✓ ${s.goal.spec.name}", tone.fill, tone.text, null)
                         s.status == Status.PART -> Chip("${s.goal.spec.name}, not finished", tone.fill, tone.text, null)
                         s.at == null -> Chip("${s.goal.spec.name}, no room", Colors.ROSE, Colors.RED, null)
@@ -207,7 +209,7 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
                     chips.addView(chip(label, fill, ink, edge).apply { tap("${s.goal.spec.name}$time, ${Words.dateLong(d)}") { Sheets.session(app, s) } })
                 }
                 if (chips.childCount == 0) chips.addView(note(if (d in state.settings.daysOff) "Day off" else "Free").pad(0, 6))
-                val name = column(text(Words.day(d.dayOfWeek), 14f, Weight.BOLD), text("${d.dayOfMonth}", 20f, Weight.HEAVY)).apply { layoutParams = LinearLayout.LayoutParams((dp(44) * resources.configuration.fontScale.coerceAtLeast(1f)).toInt(), WRAP_CONTENT); if (d == today) { box(Colors.YELLOW, 12); pad(7, 4) } else pad(7, 4) }
+                val name = column(text(Words.day(d.dayOfWeek), 14f, Weight.BOLD), text("${d.dayOfMonth}", 20f, Weight.HEAVY)).apply { layoutParams = LinearLayout.LayoutParams((dp(44) * resources.configuration.fontScale.coerceAtLeast(1f)).toInt(), WRAP_CONTENT); if (d == today) { box(Colors.ACCENT, 12); pad(7, 4) } else pad(7, 4) }
                     .tap("Open ${Words.dateLong(d)}") { app.reset(TodayScreen(app, d)) }
                 add(row(name, chips.grow(), gap = 10).apply { gravity = Gravity.TOP }.pad(0, 9)); add(line())
             }
@@ -234,8 +236,8 @@ class GoalsScreen(app: MainActivity) : Screen(app) {
         val m1 = today.plusMonths(1)
         val m2 = today.plusMonths(2)
         val body = column().apply {
-            for (m in planner.milestones()) add(row(column(text(m.name, 17f, Weight.BOLD, Color.WHITE), text("When ${m.goals.joinToString(" and ") { it.spec.name }} ${if (m.goals.size == 1) "is" else "are"} done", 13.5f, color = Color.WHITE), gap = 2).grow(),
-                text(m.date?.let { Words.dateYear(it, today) } ?: "no date", 26f, Weight.HEAVY, Color.WHITE).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }).box(Colors.INK, 20).pad(16, 14), 10)
+            for (m in planner.milestones()) add(row(column(text(m.name, 17f, Weight.BOLD, Colors.ON_INK), text("When ${m.goals.joinToString(" and ") { it.spec.name }} ${if (m.goals.size == 1) "is" else "are"} done", 13.5f, color = Colors.ON_INK), gap = 2).grow(),
+                text(m.date?.let { Words.dateYear(it, today) } ?: "no date", 26f, Weight.HEAVY, Colors.ON_INK).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }).box(Colors.INK, 20).pad(16, 14), 10)
             val courses = state.goals.filter { !it.gone && !it.isHabit }
             for (g in courses) {
                 val tone = Colors.of(g, state.goals)
@@ -258,7 +260,7 @@ class GoalsScreen(app: MainActivity) : Screen(app) {
                     bar(listOf(tone.dot to did.toFloat()), maxOf(planned, 1).toFloat()), note(if (planned == 0) "Starts soon" else "$did of $planned in the last 4 weeks. A missed day doesn’t reset it."), gap = 7).pad(0, 13).tap(g.spec.name) { app.show(GoalScreen(app, g.id)) }, 2)
                 add(line())
             }
-            if (courses.isNotEmpty()) add(note("Dark is done, lighter is the next month, lightest is the month after, if you keep to the plan."), 12)
+            if (courses.isNotEmpty()) add(note("The strong colour is done, the next is one month from now, and the faintest is two months, if you keep to the plan."), 12)
             add(second("Look back at 2 weeks") { app.show(ReviewScreen(app)) }, 14)
         }
         frame("Goals", Words.dateLong(today), body)
@@ -282,7 +284,7 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
         val body = column().apply {
             if (g.isHabit) {
                 val (planned, did) = planner.recent(g)
-                add(column(text("$did of $planned", 34f, Weight.HEAVY), text("done in the last 4 weeks. One missed day doesn’t reset anything.")).box(Colors.YELLOW, 20).pad(18, 16))
+                add(column(text("$did of $planned", 34f, Weight.HEAVY), text("done in the last 4 weeks. One missed day doesn’t reset anything.")).box(Colors.ACCENT, 20).pad(18, 16))
             } else finish(planner.forecast(g))
             add(heading("Plan"), 22)
             add(setting("Days", Words.days(g.days).replaceFirstChar { it.uppercase() }) { Sheets.days(app, g) }, 8)
@@ -309,12 +311,12 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
         // Late on the calendar is a fact. Late only at the recent pace is a warning.
         val late = f.daysLateOnSchedule > 0 || f.neverAtPace
         when {
-            f.finished -> add(column(text("Finished", 34f, Weight.HEAVY), text("All ${f.total} sessions are done.")).box(Colors.YELLOW, 20).pad(18, 16))
-            f.neverAtPace || f.onSchedule == null -> add(column(text("No finish date", 30f, Weight.HEAVY), text(if (f.neverAtPace) "None of the last ${f.recentPlanned} sessions got done." else "Your fixed hours leave no room on ${Words.days(g.days)}.")).box(Colors.YELLOW, 20).pad(18, 16))
+            f.finished -> add(column(text("Finished", 34f, Weight.HEAVY), text("All ${f.total} sessions are done.")).box(Colors.ACCENT, 20).pad(18, 16))
+            f.neverAtPace || f.onSchedule == null -> add(column(text("No finish date", 30f, Weight.HEAVY), text(if (f.neverAtPace) "None of the last ${f.recentPlanned} sessions got done." else "Your fixed hours leave no room on ${Words.days(g.days)}.")).box(Colors.ACCENT, 20).pad(18, 16))
             late && target != null -> add(column(
                 row(column(text("was", 14f), text(strike(Words.date(target)), 20f, Weight.BOLD)).grow(), column(text(if (f.atPace != null) "now, at your pace" else "now", 14f).apply { gravity = Gravity.END }, text(Words.dateYear(f.expected!!, today), 34f, Weight.HEAVY).apply { gravity = Gravity.END }).grow()),
-                text("${Words.count(f.daysLate, "day")} later", 17f, Weight.BOLD), gap = 8).box(Colors.YELLOW, 20).pad(18, 14))
-            else -> add(column(text("finishes on", 14f), text(Words.dateYear(f.onSchedule!!, today), 34f, Weight.HEAVY), text(if (target != null && f.onSchedule!! < target) "${Words.count((target.toEpochDay() - f.onSchedule!!.toEpochDay()).toInt(), "day")} earlier than planned" else "On time", 17f, Weight.BOLD)).box(Colors.YELLOW, 20).pad(18, 14))
+                text("${Words.count(f.daysLate, "day")} later", 17f, Weight.BOLD), gap = 8).box(Colors.ACCENT, 20).pad(18, 14))
+            else -> add(column(text("finishes on", 14f), text(Words.dateYear(f.onSchedule!!, today), 34f, Weight.HEAVY), text(if (target != null && f.onSchedule!! < target) "${Words.count((target.toEpochDay() - f.onSchedule!!.toEpochDay()).toInt(), "day")} earlier than planned" else "On time", 17f, Weight.BOLD)).box(Colors.ACCENT, 20).pad(18, 14))
         }
         add(bar(listOf(Colors.of(g, state.goals).dot to f.done.toFloat()), f.total.toFloat()), 14)
         add(note("${f.done} of ${f.total} done, ${f.left} left"), 6)
@@ -338,11 +340,11 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
                     CatchUp.Kind.KEEP_SCHEDULE -> "Miss no more"
                     CatchUp.Kind.KEEP_PACE -> "Keep this pace"
                 }
-                val mark = View(context).apply { background = shape(Color.WHITE, 11, Colors.INK, if (on) 7 else 2); layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)) }
+                val mark = View(context).apply { background = shape(Colors.CARD, 11, Colors.INK, if (on) 7 else 2); layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)) }
                 val end = column(text(o.finish?.let { Words.date(it) } ?: "–", 16f, Weight.HEAVY).apply { gravity = Gravity.END }, note(if (o.daysLate == 0) "on time" else "${Words.count(o.daysLate, "day")} later").apply { gravity = Gravity.END })
                 end.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
                 val sub = if (o.extras.isEmpty()) null else note(o.extras.joinToString(", ") { "${Words.day(it.date.dayOfWeek)} ${it.date.dayOfMonth}" })
-                add(row(mark, column(text(name, 16f, Weight.BOLD), sub, gap = 2).grow(), end).box(if (on) Colors.CREAM else Color.WHITE, 16, if (on) Colors.INK else Colors.LINE).pad(14, 12).tap(name) { choice = i; app.refresh() }.apply { isSelected = on }, 8)
+                add(row(mark, column(text(name, 16f, Weight.BOLD), sub, gap = 2).grow(), end).box(if (on) Colors.CREAM else Colors.CARD, 16, if (on) Colors.INK else Colors.LINE).pad(14, 12).tap(name) { choice = i; app.refresh() }.apply { isSelected = on }, 8)
             }
             val o = options[choice]
             add(main("Use this") { app.change(if (o.extras.isEmpty()) "New finish date set" else "${Words.count(o.extras.size, "session")} added, nothing else moved") { Actions.catchUp(it, g.id, o) } }, 12)
@@ -366,7 +368,7 @@ class ReviewScreen(app: MainActivity) : Screen(app) {
             }
             if (!any) add(text("Nothing to look back at yet. Come back after your first week."))
             if (advice != null) {
-                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 19f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned}. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.YELLOW, 20).pad(18, 16), 16)
+                add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 19f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned}. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.ACCENT, 20).pad(18, 16), 16)
                 add(main("Move it to ${Words.dayLong(advice.to)}") { app.change("${advice.goal.spec.name} moved to ${Words.dayLong(advice.to)}") { Actions.followEdits(it, Actions.moveEvery(it, advice.goal.id, advice.from, advice.to, advice.at), today) } }, 12)
                 add(second("Keep ${Words.dayLong(advice.from)}") { app.back() }, 8)
             } else if (any) add(note("No weekday stands out as a problem."), 14)
@@ -386,9 +388,10 @@ class PlansScreen(app: MainActivity) : Screen(app) {
                 val goals = state.goals.filter { it.planId == p.id && !it.gone }.joinToString(", ") { it.spec.name }
                 add(column(text(p.name, 17f, Weight.BOLD), note("$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
                     Flow(app, 8, 8).apply { listOf(
-                        if (p.source == SourceKind.GITHUB) pill(if (busy == p.id) "Reading…" else "Refresh", Colors.YELLOW) { refresh(p.id, p.name, p.url!!) }
-                        else pill("Upload a new version", Colors.YELLOW) { app.pickPlan(p.id) },
-                        pill("Remove", Color.WHITE) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
+                        if (p.source == SourceKind.GITHUB) pill(if (busy == p.id) "Reading…" else "Refresh", Colors.ACCENT) { refresh(p.id, p.name, p.url!!) }
+                        else pill("Upload a new version", Colors.ACCENT) { app.pickPlan(p.id) },
+                        if (p.source == SourceKind.GITHUB) null else pill("Get the prompt to change it", Colors.CARD) { Sheets.assistant(app, true, first = true) },
+                        pill("Remove", Colors.CARD) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).filterNotNull().forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
             }
             add(main("Add a plan") { app.show(StartScreen(app)) }, 14)
             if (state.plans.isNotEmpty()) add(note("A new version of a plan keeps your marks and brings its new hours. Backups and settings are under You."), 14)

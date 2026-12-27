@@ -2,6 +2,13 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.2 (28 Dec 2026)
+- Light and dark themes, or the same as your phone
+- Choose a colour, or take your phone's own on Android 12 and later
+- Three text sizes
+- The app asks for your name once and greets you with it
+- The prompt that makes a schedule is now an option when you add a plan
+
 ## 1.4.1 (27 Dec 2026)
 - Your profile: name, picture, main goal and date, and what you have done so far
 - A ready prompt that lets Claude or another assistant write or change your schedule

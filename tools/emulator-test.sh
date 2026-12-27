@@ -32,6 +32,9 @@ open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity
 # Taps the first of these texts that is on the screen.
 any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
 
+# The app asks for a name once.
+no_name() { sleep 1; if screen | grep 'text="Skip"' > /dev/null; then shot name; tap "Skip"; fi; }
+
 # From the notification to the new version, as a person would do it.
 update_itself() { # the name of the new version
   for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep -F "Version $1 is out" >/dev/null && { echo "The new version was announced."; break; }; [ "$i" = 15 ] && { echo "No word of the new version."; adb logcat -d > "$OUT/log.txt"; exit 1; }; sleep 2; done
@@ -45,7 +48,7 @@ update_itself() { # the name of the new version
   any "Update" "Install"
   for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=$1" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
   open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
-  tap "Today"; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
+  tap "Today"; no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
   echo "The app updated itself and kept the marks."
 }
 
@@ -86,7 +89,7 @@ tap "Read this plan"; wait_for "Check your goals"; shot 1-check
 tap "Looks right"; wait_for "Your fixed hours"; shot 2-hours
 tap "Build my day"; sleep 2
 if screen | grep -qF "Allow"; then shot 3-permission; tap "Allow"; fi
-wait_for "Reading 1"; shot 4-today
+no_name; wait_for "Reading 1"; shot 4-today
 if [[ "$NEXT" == live:* ]]; then
   # The published version before this one looks at the real list. It must hear of the new one, and install it.
   tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
@@ -111,7 +114,7 @@ adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
 adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
-wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
+no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
 for t in Week Goals Plans You; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 LINK=github.com/octocat/Spoon-Knife

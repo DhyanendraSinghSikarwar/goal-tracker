@@ -1,0 +1,10 @@
+<resources>
+    <!-- Only for the moment before the first screen is drawn, on a phone in dark mode. The rest is in Palette.kt. -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/ink</item>
+        <item name="android:colorAccent">@color/yellow</item>
+        <item name="android:statusBarColor">@color/night</item>
+        <item name="android:navigationBarColor">@color/night</item>
+        <item name="android:windowBackground">@color/night</item>
+    </style>
+</resources>

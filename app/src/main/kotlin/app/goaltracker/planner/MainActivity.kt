@@ -8,7 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,8 +25,11 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import app.goaltracker.core.Accent
 import app.goaltracker.core.AppState
+import app.goaltracker.core.Palette
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Theme
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.Executors
@@ -73,8 +76,9 @@ class MainActivity : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         ui = Ui(this)
+        useLook()
         page = FrameLayout(this)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); addView(page) }
+        root = FrameLayout(this).apply { setBackgroundColor(Colors.PAPER); addView(page) }
         setContentView(root)
         @Suppress("DEPRECATION", "UNCHECKED_CAST") val kept = lastNonConfigurationInstance as? List<Screen>
         when {
@@ -135,6 +139,29 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- the look ----
+
+    private var lookNow: Any? = null
+
+    /** Takes the theme, the accent and the text size from the settings. True when something changed. */
+    private fun useLook(): Boolean {
+        val l = state.look
+        val dark = when (l.theme) { Theme.DARK -> true; Theme.LIGHT -> false; Theme.PHONE -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
+        val accent = if (l.accent == Accent.PHONE && Build.VERSION.SDK_INT >= 31) getColor(android.R.color.system_accent1_300) and 0xFFFFFF else l.accent.color
+        val key = Triple(dark, accent, l.text)
+        if (key == lookNow) return false
+        lookNow = key
+        Colors.use(Palette(dark, accent))
+        ui.textScale = l.text.scale
+        window.statusBarColor = Colors.PAPER; window.navigationBarColor = Colors.PAPER
+        // Dark signs on a light bar. The signs at the bottom can only change since Android 8.1's theme, and by hand since 8.0.
+        val signs = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = signs }
+        return true
+    }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (stack.isNotEmpty() && state.look.theme == Theme.PHONE) refresh() }
+
     // ---- moving between screens ----
 
     fun show(s: Screen) { closeSheet(); stack.addLast(s); refresh(true) }
@@ -152,6 +179,7 @@ class MainActivity : Activity() {
 
     /** Draws the current screen again. Keeps the scroll position unless the screen is new. */
     fun refresh(fresh: Boolean = false) {
+        if (useLook()) root.setBackgroundColor(Colors.PAPER)
         val old = if (fresh) null else scroller(page)
         val y = old?.scrollY ?: 0
         val s = stack.last()
@@ -180,7 +208,7 @@ class MainActivity : Activity() {
         )) {
             val sel = icon == on
             val mark = FrameLayout(this@MainActivity).apply {
-                if (sel) background = ui.shape(Colors.YELLOW, 10)
+                if (sel) background = ui.shape(Colors.ACCENT, 10)
                 addView(ui.icon(icon, if (sel) Colors.INK else Colors.MUTED), FrameLayout.LayoutParams(ui.dp(24), ui.dp(24), Gravity.CENTER))
             }
             addView(LinearLayout(this@MainActivity).apply {
@@ -199,7 +227,7 @@ class MainActivity : Activity() {
         closeSheet()
         hideKeyboard()
         val dim = FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()); setOnClickListener { closeSheet() } }
-        val card = ui.scroll(content).apply { isFillViewport = false; background = ui.shape(Color.WHITE, 26); clipToOutline = true; isClickable = true }
+        val card = ui.scroll(content).apply { isFillViewport = false; background = ui.shape(Colors.PAPER, 26, if (Colors.palette.dark) Colors.LINE else null, 1); clipToOutline = true; isClickable = true }
         dim.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { topMargin = ui.dp(48); setMargins(ui.dp(8), ui.dp(48), ui.dp(8), ui.dp(8)) })
         sheet = dim
         root.addView(dim)
@@ -223,7 +251,7 @@ class MainActivity : Activity() {
     private fun undo(message: String, before: AppState) {
         undoBar?.let { root.removeView(it) }
         val bar = ui.run {
-            row(text(message, 15f, Weight.SEMI, Color.WHITE).grow(), text("Undo", 15f, Weight.BOLD, Colors.YELLOW).apply { gravity = Gravity.CENTER; minHeight = dp(44); minWidth = dp(56) }.tap("Undo") {
+            row(text(message, 15f, Weight.SEMI, Colors.ON_INK).grow(), text("Undo", 15f, Weight.BOLD, Colors.ACCENT).apply { gravity = Gravity.CENTER; minHeight = dp(44); minWidth = dp(56) }.tap("Undo") {
                 Store.set(this@MainActivity, before); undoBar?.let { root.removeView(it) }; undoBar = null; refresh()
             }).box(Colors.INK, 16).pad(16, 4)
         }

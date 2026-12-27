@@ -447,9 +447,9 @@ class PlannerTest {
     }
 
     @Test fun `profile and settings are saved, and older saves get the defaults`() {
-        val a = fresh.copy(profile = Profile("Riya", "Pass the exam", d(6, 1), "abc"), settings = fresh.settings.copy(quiet = Range(1320, 420), weekStart = DayOfWeek.SUNDAY, clock24 = true))
+        val a = fresh.copy(profile = Profile("Riya", "Pass the exam", d(6, 1), "abc"), look = Look(Theme.DARK, Accent.BLUE, TextSize.LARGE), settings = fresh.settings.copy(quiet = Range(1320, 420), weekStart = DayOfWeek.SUNDAY, clock24 = true))
         assertEquals(a, StateJson.read(StateJson.write(a)))
-        val old = org.json.JSONObject(StateJson.write(fresh)).apply { remove("profile"); getJSONObject("settings").apply { listOf("quietFrom", "quietTo", "weekStart", "clock24").forEach(::remove) } }
+        val old = org.json.JSONObject(StateJson.write(fresh)).apply { remove("profile"); remove("look"); getJSONObject("settings").apply { listOf("quietFrom", "quietTo", "weekStart", "clock24").forEach(::remove) } }
         assertEquals(fresh, StateJson.read(old.toString()))
         assertTrue(a.settings.quietAt(1400)); assertTrue(a.settings.quietAt(0)); assertFalse(a.settings.quietAt(420)); assertFalse(a.settings.quietAt(720)); assertFalse(Settings().quietAt(0))
         assertEquals(d(1, 3), a.settings.weekOf(d(1, 9))); assertEquals(d(1, 10), a.settings.weekOf(d(1, 10))); assertEquals(d(1, 4), Settings().weekOf(d(1, 10)))

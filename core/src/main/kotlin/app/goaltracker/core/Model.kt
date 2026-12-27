@@ -159,6 +159,7 @@ data class AppState(
     val tests: List<ShortTest> = emptyList(),
     val settings: Settings = Settings(),
     val profile: Profile = Profile(),
+    val look: Look = Look(),
     val setUp: Boolean = false,
     val nextId: Int = 1,
 ) {
