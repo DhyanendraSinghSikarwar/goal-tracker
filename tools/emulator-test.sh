@@ -14,7 +14,7 @@ shot() {
   echo "== $1"; screen | grep -oE ' (text|content-desc)="[^"]+"' | cut -d'"' -f2 | paste -sd'|' || true
 }
 screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml; }
-wait_for() { echo "Looking for: $1"; for _ in $(seq 1 30); do if screen | grep -qF "$1"; then return 0; fi; sleep 1; done; echo "Never saw: $1"; screen > "$OUT/last-screen.xml" || true; shot failed; adb logcat -d > "$OUT/log.txt"; grep -E -A 15 "FATAL EXCEPTION|ANR in" "$OUT/log.txt" | head -60; exit 1; }
+wait_for() { echo "Looking for: $1"; for _ in $(seq 1 30); do if screen | grep -qiF "$1"; then return 0; fi; sleep 1; done; echo "Never saw: $1"; screen > "$OUT/last-screen.xml" || true; shot failed; adb logcat -d > "$OUT/log.txt"; grep -E -A 15 "FATAL EXCEPTION|ANR in" "$OUT/log.txt" | head -60; exit 1; }
 tap() { # taps the middle of the last thing with this text or description. A * at the end stands for any more words
   wait_for "${1%\*}"
   local at; at=$(screen | python3 -c '
@@ -27,28 +27,33 @@ l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1")
   adb shell input tap $at; sleep 1
 }
 
+open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"; }
+# Taps the first of these texts that is on the screen.
+any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
+
 # A busy emulator can freeze its own home screen, and that message would cover the app.
 adb shell settings put global hide_error_dialogs 1
 for _ in $(seq 1 30); do [ "$(adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 3; done
 adb install -r "$FIRST"
 adb logcat -c || true # Android 8 sometimes refuses
-# A plan whose only session starts 12 minutes from now, so its alert is due in about 2.
+# Drawing starts in 5 minutes with an alert 3 minutes before, so that is due in about 2. It is over 10 minutes from now.
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
-START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 720 ))" +%H:%M)
+START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 300 ))" +%H:%M)
 LATER=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 1800 ))" +%H:%M)
-PLAN="## Goal: Reading
+PLAN="## Goal: Drawing
 - Sessions: 5
-- Length: 10 min
+- Length: 5 min
 - Days: daily
 - Time: $START
-## Goal: Drawing
+## Goal: Reading
 - Sessions: 5
 - Length: 10 min
 - Days: daily
 - Time: $LATER
 ## My day
 - Sleep: 3 AM to 3:30 AM
-- Free time: 1 hour"
+- Free time: 1 hour
+- Alert: 3 min"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity" -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'$PLAN'"
 wait_for "Read this plan"
 # Android makes the screen anew when the text size changes. The plan must still be there.
@@ -64,20 +69,17 @@ adb shell input keyevent KEYCODE_HOME
 echo "Waiting for the alert before $START"
 for i in $(seq 1 24); do
   adb shell dumpsys notification --noredact > "$OUT/notifications.txt"
-  if grep -q "Reading 1 starts in 10 minutes" "$OUT/notifications.txt"; then echo "The alert came."; break; fi
+  if grep -q "Drawing 1 starts in 3 minutes" "$OUT/notifications.txt"; then echo "The alert came."; break; fi
   [ "$i" = 24 ] && { echo "No alert came."; adb logcat -d > "$OUT/log.txt"; exit 1; }
   sleep 10
 done
 adb shell cmd statusbar expand-notifications; sleep 2; shot 5-alert; adb shell cmd statusbar collapse
 # An update must keep the plan and the marks: mark one session, install the new file and look.
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
-tap "Reading 1 at*"; tap "Done"; tap "No tests for this one"
+tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
 adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
-# A session that isn't finished goes on the next day, and the finish date moves.
-tap "Drawing 1 at*"; wait_for "1 day later"; shot 6-not-finished; tap "Not finished"; wait_for "New finish date"
-tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 6-next-day
 for t in Week Goals Plans; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 LINK=github.com/octocat/Spoon-Knife
@@ -97,12 +99,22 @@ for n in 10 20 40 60 0; do
   echo "The app said: $said"; sleep "$n"
 done
 wait_for "1 MD file in this place"; shot 8-github
+# When its time is over, the app asks about the session by itself, though it was updated in between.
+adb shell input keyevent KEYCODE_HOME
+for i in $(seq 1 40); do
+  if adb shell dumpsys notification --noredact | grep "Did you finish this topic" >/dev/null; then echo "The question came."; break; fi
+  [ "$i" = 40 ] && { echo "The question never came."; adb logcat -d > "$OUT/log.txt"; exit 1; }
+  sleep 10
+done
+adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shell cmd statusbar collapse
+# Without an answer nothing changes, and it asks again when the app is opened.
+adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?"; shot 8-asks-again
+tap "No, continue next time"; wait_for "New finish date"
+tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
 if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
   trap 'kill $SERVER' EXIT
-  open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"; }
-  any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -qiE "text=\"$w\""; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
   adb shell am force-stop "$PKG"; open_app; tap "Plans"; tap "Check for updates"; wait_for "is ready"; shot 9-update
   tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
   any "Allow from this source" "Allow app installs"; sleep 2
@@ -111,7 +123,7 @@ if [ -n "$NEXT" ]; then
   if ! screen | grep -qE 'text="(Install|Download and install)"'; then tap "Update"; fi
   any "Install" "Download and install"; sleep 5; shot 9-android-asks
   any "Update" "Install"
-  for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep -q "versionName=.*-next" && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
+  for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=.*-next" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
   open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
   tap "Today"; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
   echo "The app updated itself and kept the marks."

@@ -48,7 +48,7 @@ jobs:
     needs: [check, key]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Read the version
@@ -106,7 +106,7 @@ jobs:
   try:
     needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Get the published file

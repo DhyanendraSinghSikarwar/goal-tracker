@@ -136,6 +136,9 @@ class Planner(val state: AppState, val today: LocalDate) {
     fun unmarked(back: Int = 14): List<Session> =
         (1..back).flatMap { n -> sessionsOn(today.minusDays(n.toLong())).filter { it.status == null && it.at != null } }
 
+    /** Sessions whose time is over and that have no answer yet, the latest first. [now] is in minutes of today. */
+    fun waiting(now: Int): List<Session> = sessionsOn(today).filter { it.status == null && it.at != null && it.end!! <= now }.reversed() + unmarked()
+
     fun testsDue(): List<ShortTest> = if (!state.settings.shortTests) emptyList() else state.tests.filter { !it.done && it.date <= today && state.goal(it.goalId)?.active == true }
 
     // ---- finish dates ----

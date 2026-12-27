@@ -129,6 +129,8 @@ class AppTest {
         v!!.performClick(); idle()
     }
 
+    private fun tapAny(vararg labels: String) = tap(labels.first { l -> texts().any { it == l } })
+
     /** Every text must have room, and no two texts next to each other may overlap. */
     private fun shot(name: String) {
         layout()
@@ -230,8 +232,8 @@ class AppTest {
         app.show(GoalScreen(app, app.state.g("Coding").id)); idle(); expect("Next: Two Sum"); shot("33-links-goal")
         // The alert says it too, and leads to the session.
         val slot = Planner(app.state, today).sessionsOn(today).first { it.goal.spec.name == "Coding" }.slot
-        control.newIntent(Intent(context, MainActivity::class.java).putExtra("where", "session:$slot")); idle()
-        expect("Where to practise")
+        control.newIntent(Intent(context, MainActivity::class.java).putExtra("open", "session:$slot")); idle()
+        assertTrue(app.sheetOpen); expect("Where to practise")
     }
 
     // ---- updates of the app itself ----
@@ -323,8 +325,8 @@ class AppTest {
         Store.set(context, stateWith()); launch()
         val name = "Spanish classes 1"
         fun openIt() { val v = all().first { it.contentDescription?.startsWith("$name at") == true }; v.performClick(); idle() }
-        openIt(); expect("Did you do $name?"); expect("1 day later"); shot("07-mark")
-        tap("Done"); expect("Close your notes"); shot("08-recall")
+        openIt(); expect(name); expect("1 day later"); shot("07-mark")
+        tapAny("Completed", "Yes, completed"); expect("Close your notes"); shot("08-recall")
         tap("Some of it. Short tests in 3 days and in 17 days")
         assertEquals(2, app.state.tests.size); assertEquals(Status.DONE, app.state.marks.values.single().status)
         openIt(); expect("Marked as: Done"); tap("Take the mark off"); assertTrue(app.state.marks.isEmpty())
@@ -337,19 +339,20 @@ class AppTest {
         Store.set(context, stateWith()); launch()
         val name = "Spanish classes 1"
         fun openIt(day: String) { val v = all().first { it.contentDescription?.startsWith("$name at") == true }; v.performClick(); idle(); shot(day) }
-        openIt("07b-not-finished"); expect("Not finished"); expect("You go on with it on "); expect("1 day later")
+        openIt("07b-not-finished"); expect("ontinue next time"); expect("You go on with it on "); expect("1 day later")
         val before = app.state
-        all().first { it.contentDescription?.startsWith("Not finished") == true }.performClick(); idle()
-        assertEquals(Status.PART, app.state.marks.values.single().status); expect("New finish date"); expect("Not finished"); shot("07c-goes-on")
+        all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle()
+        assertEquals(Status.PART, app.state.marks.values.single().status); expect("New finish date"); expect("Continues"); shot("07c-goes-on")
         assertEquals(1, app.planner.forecast(app.state.g("Spanish classes")).daysLateOnSchedule)
         app.show(TodayScreen(app, today.plusDays(1))); idle(); expect("Spanish classes 1"); expect("goes on from last time"); shot("07d-next-day"); app.back(); idle()
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); expect("One session wasn’t finished"); expect("0 of 24 done"); shot("07e-goal"); app.back(); idle()
         tap("Week"); expect("Spanish classes, not finished"); tap("Today")
         openIt("07f-take-off"); expect("Marked as: Not finished"); tap("Take the mark off"); assertEquals(before, app.state)
-        openIt("07g-again"); all().first { it.contentDescription?.startsWith("Not finished") == true }.performClick(); idle(); tap("Undo"); assertEquals(before, app.state)
+        openIt("07g-again"); all().first { it.contentDescription?.contains("ontinue next time.") == true }.performClick(); idle(); tap("Undo"); assertEquals(before, app.state)
         // A habit has nothing to go on with.
         all().first { it.contentDescription?.startsWith("Gym at") == true || it.contentDescription?.startsWith("Math practice 1 at") == true }.performClick(); idle()
-        assertEquals(!sees("Did you do Gym?"), sees("Not finished"))
+        val habit = texts().any { it == "Done" }
+        assertEquals(!habit, all().any { it.contentDescription?.contains("ontinue next time.") == true })
     }
 
     @Test fun `extra classes show the days before saving`() {
@@ -432,9 +435,17 @@ class AppTest {
 
     @Test fun `sessions without a mark are asked about`() {
         Store.set(context, stateWith(since = today.minusDays(3))); launch()
-        expect("without a mark"); shot("28-unmarked"); tap("Mark"); shot("29-unmarked-list")
-        val n = app.planner.unmarked().size
-        tap("Done"); assertEquals(n - 1, app.planner.unmarked().size)
+        fun open() = app.planner.waiting(app.nowMinutes())
+        val s = open().first(); val n = open().size; val all = app.state
+        assertTrue(sees("Did you finish this topic?") || sees("Did you do Gym?")); shot("28-unmarked")
+        // No answer changes nothing, and it asks again the next time.
+        control.pause().stop().destroy(); Store.forget(); launch(); assertEquals(all, app.state); assertEquals(s, open().first())
+        // Pass over the habit, to get to a session with a topic.
+        while (open().first().goal.isHabit) tap("Yes")
+        val topic = open().first(); expect("Did you finish this topic?"); tap("No, continue next time")
+        assertEquals(Status.PART, app.state.marks[topic.slot]!!.status); expect("New finish date")
+        tap("${open().size - 1} more to answer"); expect("Did you finish these?"); shot("29-unmarked-list")
+        val left = open().size; assertTrue(left < n); tap("Yes, completed"); assertEquals(left - 1, open().size)
     }
 
     // ---- alerts ----
@@ -472,12 +483,12 @@ class AppTest {
         Store.set(context, stateWith())
         val slot = "${Store.get(context).g("Spanish classes").id}|$today"
         AlertReceiver().onReceive(context, alert("ask|$slot", "ASK", slot))
-        assertEquals(listOf("Done", "Not finished", "Missed"), shown().single().actions.map { it.title.toString() })
+        assertEquals(listOf("Yes, completed", "Continue next time", "Missed"), shown().single().actions.map { it.title.toString() })
         shadowOf(shown().single().actions[1].actionIntent).savedIntent.let { AlertReceiver().onReceive(context, it) }
         assertEquals(Status.PART, Store.get(context).marks[slot]!!.status)
         assertTrue("You go on with it next time. New finish date" in shown().single().extras.getString("android.text")!!)
         val gym = Store.get(context).goals.first { it.isHabit }.id
-        AlertReceiver().onReceive(context, alert("ask|$gym|x", "ASK", "$gym|x")); assertTrue(shown().any { n -> n.actions?.map { it.title.toString() } == listOf("Done", "Missed") })
+        AlertReceiver().onReceive(context, alert("ask|$gym|x", "ASK", "$gym|x")); assertTrue(shown().any { n -> n.actions?.map { it.title.toString() } == listOf("Yes", "Missed") })
     }
 
     @Test fun `alarms are set again after a restart and cleared when nothing is planned`() {

@@ -61,9 +61,20 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         Updater.pending(app)?.let { r ->
             out += row(column(text("Version ${r.name} is ready", 16f, Weight.BOLD), note("Your plans and marks stay."), gap = 2).grow(), pill("Update", Colors.INK, Color.WHITE) { app.show(UpdateScreen(app)) }).box(Colors.CREAM, 16, Colors.YELLOW).pad(14, 10)
         }
-        val open = planner.unmarked()
-        if (open.isNotEmpty()) out += row(column(text("${Words.count(open.size, "session")} without a mark", 16f, Weight.BOLD), note("Your finish dates count them as not done."), gap = 2).grow(), pill("Mark", Colors.INK, Color.WHITE) { Sheets.unmarked(app) })
-            .box(Colors.YELLOW, 16).pad(14, 10)
+        // The time of a session is over: ask, and keep asking until there is an answer.
+        val open = planner.waiting(app.nowMinutes())
+        open.firstOrNull()?.let { s ->
+            val day = when (s.date) { today -> ""; today.minusDays(1) -> "Yesterday, "; else -> "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}, " }
+            val habit = s.goal.isHabit
+            val pills = listOfNotNull(
+                pill(if (habit) "Yes" else "Yes, completed", Colors.INK, Color.WHITE) { Sheets.done(app, s) },
+                if (habit) null else pill("No, continue next time", Color.WHITE) { Sheets.part(app, s) },
+                pill("I missed it", Color.WHITE) { Sheets.missed(app, s) },
+                if (open.size > 1) pill("${open.size - 1} more to answer", Colors.CREAM) { Sheets.unmarked(app) } else null,
+            )
+            out += column(text(Alerts.question(s), 17f, Weight.BOLD), text(listOfNotNull(Alerts.label(s), s.title).joinToString(". "), 15f), note("$day${Words.time(s.at!!)} to ${Words.time(s.end!!)}").apply { setTextColor(Colors.INK) },
+                Flow(app, 8, 8).apply { pills.forEach(::addView) }.top(8), gap = 2).box(Colors.YELLOW, 18).pad(16, 14)
+        }
         for (t in planner.testsDue()) {
             val g = state.goal(t.goalId) ?: continue
             out += row(column(text("Short test, 10 min", 16f, Weight.BOLD), note("${g.spec.name} ${t.number}${t.title?.let { ": $it" } ?: ""}. Say it in your own words."), gap = 2).grow(), pill("Done", Color.WHITE) { app.change("Test done") { Actions.testDone(it, t) } })
@@ -114,10 +125,10 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val tag = when {
                 s.status == Status.DONE -> pill("Done", Color.WHITE, tone.text)
                 s.status == Status.SHORT -> pill("Short", Color.WHITE, tone.text)
-                s.status == Status.PART -> pill("Not finished", Color.WHITE, tone.text)
+                s.status == Status.PART -> pill("Continues", Color.WHITE, tone.text)
                 missed -> pill("Missed", Colors.RED, Color.WHITE)
                 s === next -> pill(if (at <= now) "Now" else "Next", Colors.INK, Color.WHITE)
-                date == today && s.end!! <= now -> pill("Mark it", Colors.INK, Color.WHITE)
+                date == today && s.end!! <= now -> pill("Finished?", Colors.INK, Color.WHITE)
                 else -> null
             }?.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
             val name = Alerts.label(s)

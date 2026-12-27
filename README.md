@@ -5,7 +5,7 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Your plan:** a public GitHub link, an uploaded `.md` file, or pasted text. The app reads a GitHub plan again when you tap, and shows what changed before it uses it. A new version of a plan keeps your progress and brings its new hours.
 - **Your day:** sleep, office, travel, sessions, habits and free time, on one screen.
 - **Where to practise:** a plan can name a page, a file or a book for each session. A tap opens it, from the day, the session or the alert.
-- **After a session:** done, missed, the short version, or not finished. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
+- **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **Changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 

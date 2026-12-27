@@ -66,7 +66,7 @@ object Alarms {
         val n = builder(context, if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
             .setContentTitle(intent.getStringExtra("title")).setContentText(intent.getStringExtra("text"))
             .setStyle(Notification.BigTextStyle().bigText(intent.getStringExtra("text")))
-            .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if (kind == Alert.Kind.START && slot != null) "session:$slot" else "today"))
+            .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if ((kind == Alert.Kind.START || kind == Alert.Kind.ASK) && slot != null) "session:$slot" else "today"))
         if (slot != null) when (kind) {
             Alert.Kind.START -> {
                 n.addAction(action("Start", open(context, "session:$slot")))
@@ -74,8 +74,9 @@ object Alarms {
                 n.addAction(action("Can’t", answer(context, slot, Status.MISSED)))
             }
             Alert.Kind.ASK -> {
-                n.addAction(action("Done", answer(context, slot, Status.DONE)))
-                if (Store.get(context).goal(slot.substringBefore('|').toInt())?.isHabit == false) n.addAction(action("Not finished", answer(context, slot, Status.PART)))
+                val habit = Store.get(context).goal(slot.substringBefore('|').toInt())?.isHabit != false
+                n.addAction(action(if (habit) "Yes" else "Yes, completed", answer(context, slot, Status.DONE)))
+                if (!habit) n.addAction(action("Continue next time", answer(context, slot, Status.PART)))
                 n.addAction(action("Missed", answer(context, slot, Status.MISSED)))
             }
             Alert.Kind.BACKUP -> n.addAction(action("Did it", answer(context, slot, Status.SHORT)))

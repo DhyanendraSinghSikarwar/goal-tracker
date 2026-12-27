@@ -418,6 +418,22 @@ class PlannerTest {
         assertEquals(emptyList(), Actions.unmark(s, x.slot).tests)
     }
 
+    @Test fun `when a session is over it asks, until there is an answer`() {
+        val day = d(1, 6)
+        val s = play(fresh, sun3, d(1, 5))
+        val p = Planner(s, day)
+        val practice = p.sessionsOn(day).first { it.goal.spec.name == "Practice" }
+        assertTrue(p.waiting(practice.end!! - 1).isEmpty())
+        assertEquals(listOf(practice), p.waiting(practice.end!!))
+        assertEquals(listOf("Gym", "Spanish", "Practice"), p.waiting(1439).map { it.goal.spec.name })
+        // Two days later it still asks, and an answer ends it.
+        assertTrue(Planner(s, d(1, 8)).waiting(0).any { it.slot == practice.slot })
+        for (st in Status.entries) assertTrue(Planner(Actions.mark(s, practice, st), day).waiting(practice.end!!).isEmpty())
+        val asks = Alerts.upcoming(p, day.atTime(6, 0), 1).filter { it.kind == Alert.Kind.ASK }
+        assertEquals(listOf("Did you finish this topic?", "Did you finish this topic?", "Did you do Gym?"), asks.map { it.title })
+        assertEquals(day.atTime(8, 30), asks.first().time)
+    }
+
     @Test fun `where to practise comes with a new version, is saved, and is in the alert`() {
         val done = play(fresh, d(1, 4), d(1, 5))
         val new = FILE.replace("- Start: 4 Jan 2027\n- Needed for: Ready to apply", "- Start: 4 Jan 2027\n- Needed for: Ready to apply\n- Practise from: [Easy](https://example.org/easy); my notebook")

@@ -20,6 +20,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Planner.kt`: walks day by day from an `AppState`: sessions, finish dates, real pace, catch-up, advice
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
+  - When a session is over, the alert asks "Did you finish this topic?", and Today asks again until there is an answer (`Planner.waiting`). No answer changes nothing
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
   - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
