@@ -206,6 +206,12 @@ if [ -n "$NEXT" ]; then
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7
   update_itself "$(ls "$NEXT" | sed -n 's/^goal-tracker-\(.*\)\.apk$/\1/p')"
 fi
+if [ -z "$NEXT" ]; then
+  # Starting again leaves an empty app, and that begins with the short guide.
+  tap "You"; for _ in 1 2 3 4 5; do screen | grep "Delete everything" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
+  tap "Delete everything*"; wait_for "Delete everything?"; shot 9-delete; tap "Delete everything"; wait_for "No plan yet"
+  adb shell am force-stop "$PKG"; open_app; wait_for "Your goals become a day"; shot 9-guide; tap "Skip"; wait_for "No plan yet"
+fi
 adb logcat -d > "$OUT/log.txt"
 if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
 echo "All good."

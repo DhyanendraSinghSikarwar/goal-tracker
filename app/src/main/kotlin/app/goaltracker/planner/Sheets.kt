@@ -195,6 +195,13 @@ object Sheets {
             main("Save") { val n = box.text.toString().trim(); if (n.isEmpty()) app.toast("Type your name first.") else { YouScreen.nameAsked(app); app.change("Hi $n") { it.copy(profile = it.profile.copy(name = n)) } } }.top(12), second("Cancel") { app.closeSheet() }, gap = 8)
     }
 
+    /** The look stays, because it isn't progress. The undo bar can still bring everything back. */
+    fun deleteAll(app: MainActivity) = open(app) {
+        column(title("Delete everything?"), text("All plans, marks and notes go, and your name, hours and settings too. Backup files you saved stay where they are."),
+            main("Save a backup first") { app.closeSheet(); app.saveBackup() }.top(12),
+            second("Delete everything") { app.closeSheet(); Focus.stop(app); app.reset(StartScreen(app)); app.change("Everything is deleted") { AppState(look = it.look) } }, second("Cancel") { app.closeSheet() }, gap = 8)
+    }
+
     fun quiet(app: MainActivity) {
         var r = app.state.settings.quiet ?: Range(22 * 60, 7 * 60)
         fun draw(): Unit = open(app) {

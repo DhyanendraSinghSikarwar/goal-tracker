@@ -30,6 +30,7 @@ import android.window.OnBackInvokedDispatcher
 import app.goaltracker.core.Accent
 import app.goaltracker.core.AppState
 import app.goaltracker.core.Planner
+import app.goaltracker.core.StateJson
 import app.goaltracker.core.Theme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -92,6 +93,7 @@ class MainActivity : Activity() {
         when {
             kept != null -> { kept.forEach { it.app = this }; stack.addAll(kept); refresh(true) }
             state.setUp -> reset(TodayScreen(this))
+            saved == null && intent?.action != Intent.ACTION_SEND && GuideScreen.wanted(this) -> reset(GuideScreen(this))
             else -> { reset(StartScreen(this)); if (state.plans.isNotEmpty()) show(HoursScreen(this, true)) }
         }
         // Android closed the app in the background. What was typed comes back.
@@ -306,6 +308,10 @@ class MainActivity : Activity() {
 
     /** The plan that the next picked file is a new version of. */
     private var newVersionOf: Int? = null
+
+    fun saveBackup() = saveFile("goal-tracker-backup-${LocalDate.now()}.json", "application/json", StateJson.write(state))
+
+    fun openAppSettings() = try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: ActivityNotFoundException) { toast("Open your phone’s settings, then Apps, then Goal Tracker.") }
 
     fun pickPlan(of: Int? = null) { newVersionOf = of; pickFile() }
     private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)

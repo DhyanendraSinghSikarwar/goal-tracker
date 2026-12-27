@@ -112,6 +112,7 @@ class AppTest {
         Updater.forget()
         Updater.run = { } // no test reaches the internet
         AutoBackup.forget(); AutoBackup.run = { it() }
+        GuideScreen.seen(context) // it has its own test
     }
 
     @After fun stop() { if (::control.isInitialized) control.pause().stop().destroy(); Store.forget() }
@@ -174,6 +175,44 @@ class AppTest {
     }
 
     // ---- the story of the first day ----
+
+    @Test fun `the first guide has three pages, can be skipped, and comes once`() {
+        fun fresh() = context.getSharedPreferences("guide", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        fresh(); launch(); expect("Your goals become a day"); shot("90-guide-1"); tap("Next"); expect("Say how it went"); shot("91-guide-2"); tap("Next"); expect("See when you will finish"); shot("92-guide-3")
+        tap("Back"); expect("Say how it went"); tap("Next"); tap("Begin"); expect("No plan yet")
+        control.pause().stop().destroy(); launch(); expect("No plan yet")
+        control.pause().stop().destroy(); fresh(); launch(); tap("Skip"); expect("No plan yet")
+        // Help is there before the first plan, too.
+        tap("Help"); shot("93-help-start"); for (q in listOf("What is a plan?", "I don’t have a file", "I used the app on another phone", "Where is my data?")) { tap(q) }; expect("There is no account"); tap("Back"); expect("No plan yet")
+        // A plan that was shared from another app opens at once.
+        control.pause().stop().destroy(); fresh(); launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "## Goal: Chess")); expect("Paste a plan")
+    }
+
+    @Test fun `help answers and opens the right place`() {
+        Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
+        val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") }
+        assertEquals(10, asked.size)
+        for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
+        tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
+        tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")
+        app.show(HelpScreen(app)); idle(); tap("Show the short guide again"); tap("Next"); tap("Next"); tap("Good"); expect("Something isn’t working")
+    }
+
+    @Test fun `what failed can be shared without a word of the plans`() {
+        Store.set(context, stateWith()); launch()
+        assertFalse("closed by itself" in Trouble.details(app))
+        Trouble.keep(context, IllegalStateException("Spanish classes", RuntimeException("Riya")))
+        val t = Trouble.details(app); assertTrue(t, "IllegalStateException" in t && "RuntimeException" in t && "AppTest" in t && "4 goals" in t)
+        assertFalse(t, "Spanish" in t || "Riya" in t)
+        app.show(HelpScreen(app)); idle(); expect("The app closed by itself on"); tap("Share the details")
+        assertEquals(t, shadowOf(app).nextStartedActivity.let { @Suppress("DEPRECATION") it.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!! }.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test fun `everything can be deleted and brought back`() {
+        val s = used().let { it.copy(profile = it.profile.copy(name = "Riya"), look = it.look.copy(theme = Theme.DARK)) }
+        Store.set(context, s); launch(); tap("You"); tap("Delete everything, Start again"); shot("96-delete"); tap("Delete everything")
+        expect("No plan yet"); assertEquals(AppState(look = s.look), app.state); shot("97-deleted"); tap("Undo"); assertEquals(s, app.state)
+    }
 
     @Test fun `from an empty app to a planned day`() {
         launch()

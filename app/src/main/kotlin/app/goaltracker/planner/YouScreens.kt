@@ -26,7 +26,6 @@ import app.goaltracker.core.Look
 import app.goaltracker.core.Profile
 import app.goaltracker.core.Range
 import app.goaltracker.core.Settings
-import app.goaltracker.core.StateJson
 import app.goaltracker.core.TextSize
 import app.goaltracker.core.Theme
 import app.goaltracker.core.Updates
@@ -81,10 +80,12 @@ class YouScreen(app: MainActivity) : Screen(app) {
 
             add(heading("Your progress"), 24)
             add(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }, 8)
-            add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
+            add(setting("Save a backup", "All plans and marks") { app.saveBackup() }, 8)
             add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
+            add(setting("Delete everything", "Start again") { Sheets.deleteAll(app) }, 8)
 
             add(heading("The app"), 24)
+            add(setting("Help", "Questions and answers") { app.show(HelpScreen(app)) }, 8)
             if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
             add(setting("About", "Version ${app.version()}") { app.show(AboutScreen(app)) }, 8)
         }

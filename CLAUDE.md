@@ -69,7 +69,7 @@ Release in small steps: one or two features each, named 1.4.0, 1.4.1, 1.4.2 and 
 2. Push to `main`. `.github/workflows/release.yml` does the rest, each step only when the one before it passed: all tests and the emulator checks, the signed install file on the Releases page as `v<name>`, a try of that file on an emulator as an update from the release before, and last the branch `updates`.
 3. Phones read the branch `updates` once a day and when the app is opened, and show a notification: "Version x is out". Look at the run until the job `announce` is green. Before that, no phone knows about the version.
 
-Several versions can wait in line: push them one at a time, the lower one first. Each is checked at once and published when the ones before it have ended.
+Several versions can wait in line: push them one at a time, the lower one first. Each is checked at once and published when the ones before it have ended. Don't change `.github/workflows` while versions wait: GitHub refuses to publish a commit whose workflows differ from the newest ones on `main`.
 
 When a check fails, fix it and push again. A push that doesn't change `version.properties` doesn't start a release, so start it with `gh api -X POST repos/<owner>/<repo>/actions/workflows/release.yml/dispatches -f ref=main`. Never write to the branch `updates` by hand, and never put a file there that hasn't passed.
 

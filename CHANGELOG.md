@@ -2,6 +2,12 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.8 (28 Dec 2026)
+- Help under "You": short answers, and a button that takes you to the right place
+- A short guide for new users
+- Delete everything and start again
+- If something fails, share the details. They hold nothing about your goals
+
 ## 1.4.7 (28 Dec 2026)
 - A home screen widget with your next session, in the colours you chose
 

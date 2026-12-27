@@ -50,6 +50,7 @@ class StartScreen(app: MainActivity) : Screen(app) {
             option(Icon.PAGE, "Start from the template", "Change it to your own goals and hours") { app.show(PasteScreen(app, app.asset("template.md"))) },
             if (adding) null else space(8),
             if (adding) null else text("I have a backup file", 15f, Weight.BOLD, center = true).pad(8, 12).tap { app.pickBackup() },
+            if (adding) null else text("Help", 15f, Weight.BOLD, center = true).pad(8, 12).tap { app.show(HelpScreen(app)) },
             gap = 10,
         ), back = if (adding) app::back else null)
     }

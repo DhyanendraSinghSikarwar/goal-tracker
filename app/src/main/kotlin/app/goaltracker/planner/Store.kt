@@ -12,6 +12,7 @@ import java.io.FileNotFoundException
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Trouble.watch(this)
         Alarms.createChannels(this)
     }
 }
