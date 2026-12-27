@@ -109,9 +109,10 @@ object Updater {
                 val text = open(c, from + Updates.LIST).body.use { it.readBytes().decodeToString() }
                 Updates.parse(text)
                 prefs(c).edit().putString("list", text).putLong("last", System.currentTimeMillis()).apply()
-                // One notification for each version. Someone who looked by hand has seen it already.
+                // One notification for each version. Someone who looked by hand has seen it already. While Android
+                // shows no notifications of this app, the version stays untold, and the next look tries again.
                 val r = pending(c)
-                if (r != null && prefs(c).getInt("told", 0) != r.code) { prefs(c).edit().putInt("told", r.code).commit(); if (quiet) Alarms.showUpdate(c, r) }
+                if (r != null && prefs(c).getInt("told", 0) != r.code && (!quiet || Alarms.showUpdate(c, r))) prefs(c).edit().putInt("told", r.code).commit()
                 if (!quiet) set(if (pending(c, true) == null) Step.Latest else Step.Idle) else main.post { watcher?.invoke() }
             } catch (e: Exception) {
                 if (!quiet) set(Step.Failed(e.message ?: "Couldn’t look for updates. Try again later."))

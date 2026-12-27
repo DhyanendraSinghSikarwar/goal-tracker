@@ -2,6 +2,11 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.1 (27 Dec 2026)
+- Your profile: name, picture, main goal and date, and what you have done so far
+- A ready prompt that lets Claude or another assistant write or change your schedule
+- All settings in one place under "You", with quiet hours, a 24-hour clock and the first day of the week
+
 ## 1.4.0 (27 Dec 2026)
 - Automatic backup: the app saves your plans and marks each day in a folder you choose, and keeps the last 7 days
 

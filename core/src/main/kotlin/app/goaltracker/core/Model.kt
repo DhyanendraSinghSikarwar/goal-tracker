@@ -66,7 +66,19 @@ data class Settings(
     val alertMinutes: Int = 10,
     val askAfter: Boolean = true,
     val shortTests: Boolean = true,
-)
+    /** Alerts in these hours come without a sound. */
+    val quiet: Range? = null,
+    val weekStart: DayOfWeek = DayOfWeek.MONDAY,
+    val clock24: Boolean = false,
+) {
+    fun quietAt(minute: Int): Boolean = quiet?.let { if (it.from <= it.to) minute in it.from until it.to else minute >= it.from || minute < it.to } == true
+
+    /** The first day of the week that [date] is in. */
+    fun weekOf(date: LocalDate): LocalDate = date.minusDays(Math.floorMod(date.dayOfWeek.value - weekStart.value, 7).toLong())
+}
+
+/** Who uses the app. All of it is optional and stays on the phone. [picture] is a small JPEG as Base64. */
+data class Profile(val name: String = "", val goal: String = "", val date: LocalDate? = null, val picture: String? = null)
 
 enum class SourceKind { FILE, PASTED, GITHUB, BY_HAND }
 
@@ -146,6 +158,7 @@ data class AppState(
     val events: List<Event> = emptyList(),
     val tests: List<ShortTest> = emptyList(),
     val settings: Settings = Settings(),
+    val profile: Profile = Profile(),
     val setUp: Boolean = false,
     val nextId: Int = 1,
 ) {

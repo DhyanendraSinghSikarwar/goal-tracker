@@ -26,6 +26,7 @@ object Alarms {
     private const val SOON = "before"
     private const val LATER = "after"
     private const val NEW = "versions"
+    private const val QUIET = "quiet"
     private const val MAX = 60
 
     fun createChannels(context: Context) {
@@ -33,6 +34,7 @@ object Alarms {
         m.createNotificationChannel(NotificationChannel(SOON, "Before a session", NotificationManager.IMPORTANCE_HIGH))
         m.createNotificationChannel(NotificationChannel(LATER, "After a session", NotificationManager.IMPORTANCE_DEFAULT))
         m.createNotificationChannel(NotificationChannel(NEW, "New versions of the app", NotificationManager.IMPORTANCE_DEFAULT))
+        m.createNotificationChannel(NotificationChannel(QUIET, "In your quiet hours", NotificationManager.IMPORTANCE_LOW))
     }
 
     fun exactAllowed(context: Context): Boolean =
@@ -66,7 +68,8 @@ object Alarms {
         // Already answered in the app: nothing left to say.
         if (mark != null && !(kind == Alert.Kind.BACKUP && mark.status == Status.MISSED)) return
         val short = intent.getIntExtra("short", 0)
-        val n = builder(context, if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
+        val now = LocalDateTime.now()
+        val n = builder(context, if (Store.get(context).settings.quietAt(now.hour * 60 + now.minute)) QUIET else if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
             .setContentTitle(intent.getStringExtra("title")).setContentText(intent.getStringExtra("text"))
             .setStyle(Notification.BigTextStyle().bigText(intent.getStringExtra("text")))
             .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if ((kind == Alert.Kind.START || kind == Alert.Kind.ASK) && slot != null) "session:$slot" else "today"))
@@ -91,12 +94,15 @@ object Alarms {
     /** One notification per session: the question afterwards replaces the alert before. */
     private fun tag(key: String) = "session|$key"
 
-    /** Says that a new version is out. Null takes the message away. */
-    fun showUpdate(context: Context, r: Release?) {
-        if (r == null) { context.getSystemService(NotificationManager::class.java).cancel(NEW, 1); return }
+    /** Says that a new version is out. Null takes the message away. False when Android would not show it. */
+    fun showUpdate(context: Context, r: Release?): Boolean {
+        val m = context.getSystemService(NotificationManager::class.java)
+        if (r == null) { m.cancel(NEW, 1); return true }
+        if (!m.areNotificationsEnabled()) return false
         val go = open(context, "update")
         post(context, NEW, builder(context, NEW).setCategory(Notification.CATEGORY_RECOMMENDATION).setContentTitle("Version ${r.name} is out").setContentText(r.notes.firstOrNull() ?: "Your plans and marks stay.")
             .setStyle(Notification.BigTextStyle().bigText(r.notes.joinToString("\n") { "• $it" }.ifEmpty { "Your plans and marks stay." })).setContentIntent(go).addAction(action("Update", go)).build())
+        return true
     }
 
     /** A button on a notification. It works without opening the app. */

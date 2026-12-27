@@ -15,6 +15,7 @@ import app.goaltracker.core.Field
 import app.goaltracker.core.FixedBlock
 import app.goaltracker.core.Goal
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Range
 import app.goaltracker.core.Release
 import app.goaltracker.core.Session
 import app.goaltracker.core.Shift
@@ -100,6 +101,29 @@ object Sheets {
 
     private fun Ui.big(icon: Icon, label: String, sub: String?, fill: Int, ink: Int, action: () -> Unit) =
         row(icon(icon, ink, 26, 3f), column(text(label, 18f, Weight.BOLD, ink), sub?.let { text(it, 14f, color = ink) }).grow(), gap = 14).box(fill, 18).pad(18, 14).tap(listOfNotNull(label, sub).joinToString(". "), action)
+
+    /** The prompt that makes or changes a schedule, to give to Claude or another assistant. */
+    fun assistant(app: MainActivity, canChange: Boolean) {
+        var change = false
+        fun draw(): Unit = open(app) {
+            column(title("Let an assistant write it"),
+                text(if (change) "Copy the prompt into a chat, paste your present file and say what to add or change. Then load the answer with “Upload a new version”. Your marks stay." else "Copy the prompt into a chat with Claude or another assistant. It asks about your goals and hours, and writes the file. Then load it here."),
+                if (canChange) choice(listOf(false to "New schedule", true to "Change mine"), change) { change = it; draw() }.top(10) else null,
+                main("Copy the prompt") { app.copy("Prompt", Draft.prompt(app, change)); app.closeSheet() }.top(12), second("Send it to another app") { app.share(Draft.prompt(app, change)); app.closeSheet() }, second("Close") { app.closeSheet() }, gap = 8)
+        }
+        draw()
+    }
+
+    fun quiet(app: MainActivity) {
+        var r = app.state.settings.quiet ?: Range(22 * 60, 7 * 60)
+        fun draw(): Unit = open(app) {
+            column(title("Quiet hours"), text("Alerts still come in these hours, but without a sound."),
+                setting("From", Words.time(r.from)) { pickTime(r.from) { if (it != r.to) r = r.copy(from = it); draw() } }.top(12), setting("To", Words.time(r.to)) { pickTime(r.to) { if (it != r.from) r = r.copy(to = it); draw() } },
+                main("Save") { app.change("Quiet hours set") { it.copy(settings = it.settings.copy(quiet = r)) } }.top(12),
+                if (app.state.settings.quiet != null) second("Turn them off") { app.change("Quiet hours are off") { it.copy(settings = it.settings.copy(quiet = null)) } } else null, second("Cancel") { app.closeSheet() }, gap = 8)
+        }
+        draw()
+    }
 
     /** The automatic backup: what it does, where it goes, and how to stop it. */
     fun backups(app: MainActivity) = open(app) {

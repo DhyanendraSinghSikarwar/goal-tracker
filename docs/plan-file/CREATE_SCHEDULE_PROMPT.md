@@ -173,4 +173,4 @@ And this is the file:
 
 The course finishes on 10 March 2027 and the novel on 4 February 2027. It takes about 5 hours a week with the runs.
 
-The whole format, for people who write the file themselves, is in [docs/plan-file/PLAN_FORMAT.md](docs/plan-file/PLAN_FORMAT.md).
+The whole format, for people who write the file themselves, is in [PLAN_FORMAT.md](PLAN_FORMAT.md).

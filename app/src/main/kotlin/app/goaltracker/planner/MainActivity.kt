@@ -105,7 +105,7 @@ class MainActivity : Activity() {
         // The day may have changed, or a notification button may have been used.
         if (stack.isNotEmpty() && sheet == null) refresh()
         if (state.setUp) worker.execute { Alarms.reschedule(applicationContext, Store.get(applicationContext)) }
-        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is PlansScreen)) refresh() }
+        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is YouScreen)) refresh() }
         Updater.schedule(this)
         if (state.setUp) Updater.look(this, opened = true)
     }
@@ -176,6 +176,7 @@ class MainActivity : Activity() {
         for ((icon, label, make) in listOf<Triple<Icon, String, () -> Screen>>(
             Triple(Icon.TODAY, "Today") { TodayScreen(this@MainActivity) }, Triple(Icon.WEEK, "Week") { WeekScreen(this@MainActivity) },
             Triple(Icon.GOALS, "Goals") { GoalsScreen(this@MainActivity) }, Triple(Icon.PLANS, "Plans") { PlansScreen(this@MainActivity) },
+            Triple(Icon.YOU, "You") { YouScreen(this@MainActivity) },
         )) {
             val sel = icon == on
             val mark = FrameLayout(this@MainActivity).apply {
@@ -255,6 +256,8 @@ class MainActivity : Activity() {
         toast("$label copied")
     }
 
+    fun share(text: String) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+
     fun asset(name: String): String = Files.text(this, name)
 
     // ---- files ----
@@ -268,6 +271,8 @@ class MainActivity : Activity() {
     fun pickPlan(of: Int? = null) { newVersionOf = of; pickFile() }
     private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
     fun pickBackup() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP)
+
+    fun pickPicture() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_PICTURE)
 
     /** A folder for the automatic backup. Documents is offered first, because Android refuses some others. */
     fun pickFolder() = start(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"))
@@ -287,6 +292,7 @@ class MainActivity : Activity() {
         when (code) {
             PICK_PLAN -> openPlan(uri, newVersionOf)
             PICK_BACKUP -> background({ readText(uri) }) { r -> r.onSuccess { PlansScreen.restore(this, it) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
+            PICK_PICTURE -> background({ Pictures.load(this, uri) }) { r -> r.onSuccess { (current as? ProfileScreen)?.picture(it) }.onFailure { toast("Couldn’t open this picture.") } }
             PICK_FOLDER -> AutoBackup.use(this, uri) { ok -> if (!isDestroyed) { closeSheet(); refresh(); toast(if (ok) "Backup saved in ${AutoBackup.folderName(this)}" else "Couldn’t save there. Choose another folder.") } }
             SAVE -> background({ val text = toSave.readBytes(); contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) }; toSave.delete() }) { r -> toast(if (r.isSuccess) "Saved" else "Couldn’t save the file.") }
         }
@@ -317,6 +323,9 @@ class MainActivity : Activity() {
         else -> null
     }
 
+    /** Android itself keeps the sound and vibration of each kind of alert. */
+    fun openSounds() = startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+
     fun askForAlerts() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
@@ -340,6 +349,7 @@ class MainActivity : Activity() {
         private const val PICK_BACKUP = 2
         private const val SAVE = 3
         private const val PICK_FOLDER = 4
+        private const val PICK_PICTURE = 5
         private const val TYPED = "typed"
         private const val VERSION_OF = "version-of"
     }

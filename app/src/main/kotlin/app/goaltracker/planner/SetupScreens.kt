@@ -48,8 +48,8 @@ class StartScreen(app: MainActivity) : Screen(app) {
             option(Icon.PASTE, "Paste the text", "Copy a plan and paste it here") { app.show(PasteScreen(app, "")) },
             option(Icon.PAGE, "Start from the template", "Change it to your own goals and hours") { app.show(PasteScreen(app, app.asset("template.md"))) },
             space(4),
-            note("Claude can write the file for any course or goal."),
-            second("Copy the instructions for Claude") { app.copy("Instructions", Draft.request(app)) },
+            note("Claude or another assistant can write the file for any goal."),
+            second("Let an assistant write it") { Sheets.assistant(app, adding) },
             if (adding) null else space(8),
             if (adding) null else text("I have a backup file", 15f, Weight.BOLD, center = true).pad(8, 12).tap { app.pickBackup() },
             gap = 10,
@@ -99,8 +99,10 @@ class Draft(val name: String, val source: SourceKind, val url: String?, val text
         fun github(app: MainActivity, name: String, url: String, text: String): Draft =
             Draft(name, SourceKind.GITHUB, url, text, PlanParser(LocalDate.now()).parse(text), known(app).firstOrNull { it.url == url }?.id)
 
-        fun request(app: MainActivity) = "Write a plan file for the Goal Tracker app from the notes I give you. Follow this guide exactly.\n\n" +
-            app.asset("PLAN_FORMAT.md").replace("See `template.md`, next to this file.", "```\n" + app.asset("template.md") + "```")
+/** The ready prompt for an assistant: the first one makes a schedule, the second one changes it. */
+        fun prompt(app: MainActivity, change: Boolean): String = PROMPT.findAll(app.asset("CREATE_SCHEDULE_PROMPT.md")).map { it.groupValues[1].trim() }.toList()[if (change) 1 else 0]
+
+        private val PROMPT = Regex("````text\n(.*?)````", RegexOption.DOT_MATCHES_ALL)
     }
 }
 
@@ -132,8 +134,8 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
                 val plans = list.filter { it.goals > 0 }
                 add(heading(if (plans.isEmpty()) "No plan files here yet" else "${Words.count(plans.size, "plan file")} found"), 18)
                 if (plans.isEmpty()) {
-                    add(note("${Words.count(list.size + others, "MD file")} in this place, but none lists goals the way the app reads them. Claude can turn one into a plan file: copy the instructions and send them with your file."), 6)
-                    add(second("Copy the instructions for Claude") { app.copy("Instructions", Draft.request(app)) }, 10)
+                    add(note("${Words.count(list.size + others, "MD file")} in this place, but none lists goals the way the app reads them. Claude can turn one into a plan file: copy the prompt and send it with your file."), 6)
+                    add(second("Let an assistant write it") { Sheets.assistant(app, false) }, 10)
                 }
                 for (f in plans) add(row(column(text(f.path.substringAfterLast('/'), 17f, Weight.BOLD), note(listOfNotNull(f.path.substringBeforeLast('/', "").ifEmpty { null }, Words.count(f.goals, "goal")).joinToString(" · "))).grow(), pill("Use", Colors.YELLOW))
                     .box(Colors.PALE, 16).pad(14, 12).tap("Use ${f.path}") { use(f) }, 8)
@@ -275,8 +277,8 @@ class NoGoalsScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
         frame("No goals found", draft.name, column(
             text("The app looks for goals written like this:"),
             text("## Goal: Online course\n- Sessions: 30\n- Length: 2 hours\n- Days: Tue, Thu, Sat", 15f, Weight.SEMI, Color.WHITE).box(Colors.INK, 16).pad(16, 14),
-            text("Claude can turn your file into a plan. Copy the instructions, send them to Claude with your file, and upload what comes back."),
-            gap = 14), column(main("Copy the instructions for Claude") { app.copy("Instructions", Draft.request(app)) }, second("Try another file") { app.back() }, gap = 8), app::back)
+            text("Claude can turn your file into a plan. Copy the prompt, send them to Claude with your file, and upload what comes back."),
+            gap = 14), column(main("Let an assistant write it") { Sheets.assistant(app, false) }, second("Try another file") { app.back() }, gap = 8), app::back)
     }
 }
 
@@ -292,8 +294,8 @@ class HoursScreen(app: MainActivity, private val first: Boolean) : Screen(app) {
             for ((i, b) in s.fixed.withIndex()) add(setting(b.name, "${Words.days(b.days).replaceFirstChar { it.uppercase() }}\n${Words.time(b.from)} to ${Words.time(b.to)}") { Sheets.block(app, i) }, 8)
             add(second("Add fixed hours, like office or travel") { Sheets.block(app, null) }, 8)
             add(stepper("Free time a day", s.freeMinutes, 0..600, 30, { if (it == 0) "none" else Words.length(it) }) { n -> set { it.copy(freeMinutes = n) } }, 18)
-            add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
-            add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
+            if (first) add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
+            if (first) add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
             add(toggle("Short tests that come back", s.shortTests) { on -> set { it.copy(shortTests = on) } }, 8)
             add(heading("Days off"), 18)
             for (d in s.daysOff.filter { it >= today }.sorted()) add(row(text(Words.dateLong(d)).grow(), pill("Remove") { set { it.copy(daysOff = it.daysOff - d) } }).box(Colors.PALE, 14).pad(16, 4), 8)

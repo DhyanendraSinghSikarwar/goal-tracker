@@ -43,6 +43,7 @@ class UpdatesTest {
         assertEquals("https://raw.githubusercontent.com/anna/app-files/main/", Updates.folder("# where\n\nanna/app-files\n"))
         assertEquals("https://raw.githubusercontent.com/anna/app/updates/", Updates.folder("anna/app@updates"))
         assertEquals("http://10.0.2.2:8088/", Updates.folder("http://10.0.2.2:8088"))
+        assertEquals("anna/app", Updates.repo("anna/app@updates")); assertNull(Updates.repo("http://10.0.2.2:8088"))
         assertNull(Updates.folder("# nothing\n")); assertNull(Updates.folder("what is this"))
         assertTrue(Updates.mayRead("https://raw.githubusercontent.com/anna/app-files/main/versions.json"))
         for (u in listOf("http://raw.githubusercontent.com/a/b/main/x", "https://raw.githubusercontent.com:8443/x", "https://me@raw.githubusercontent.com/x", "https://raw.githubusercontent.com.evil.org/x", "http://10.0.2.2:8088/x", "nonsense")) assertFalse(Updates.mayRead(u), u)

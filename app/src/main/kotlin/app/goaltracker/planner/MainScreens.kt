@@ -19,7 +19,6 @@ import app.goaltracker.core.SourceKind
 import app.goaltracker.core.StateJson
 import app.goaltracker.core.Status
 import app.goaltracker.core.Words
-import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** One whole day: sleep, fixed hours, sessions and free time, in order. */
@@ -184,7 +183,7 @@ class Flow(app: MainActivity, private val h: Int, private val v: Int) : android.
     }
 }
 
-class WeekScreen(app: MainActivity, private var monday: LocalDate = LocalDate.now().with(DayOfWeek.MONDAY)) : Screen(app) {
+class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.settings.weekOf(LocalDate.now())) : Screen(app) {
     override val tab = Icon.WEEK
 
     override fun build(): View = ui.run {
@@ -216,7 +215,7 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = LocalDate.no
         }
         val moves = row(arrow(Icon.BACK, "Week before") { monday = monday.minusDays(7); app.refresh(true) }, arrow(Icon.NEXT, "Next week") { monday = monday.plusDays(7); app.refresh(true) }, gap = 0)
         moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-        frame(if (monday == today.with(DayOfWeek.MONDAY)) "This week" else "Week", "${Words.date(monday)} to ${Words.date(end)}", body, corner = moves)
+        frame(if (monday == state.settings.weekOf(today)) "This week" else "Week", "${Words.date(monday)} to ${Words.date(end)}", body, corner = moves)
     }
 
     private data class Chip(val label: CharSequence, val fill: Int, val ink: Int, val edge: Int?)
@@ -392,13 +391,7 @@ class PlansScreen(app: MainActivity) : Screen(app) {
                         pill("Remove", Color.WHITE) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
             }
             add(main("Add a plan") { app.show(StartScreen(app)) }, 14)
-            add(heading("Settings"), 24)
-            add(setting("Hours and alerts", "Sleep, office, days off") { app.show(HoursScreen(app, false)) }, 8)
-            add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
-            add(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }, 8)
-            add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
-            if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
-            add(note("Version ${app.version()}. Your progress stays on this phone. The app goes online only to read plans and its own updates from GitHub."), 16)
+            if (state.plans.isNotEmpty()) add(note("A new version of a plan keeps your marks and brings its new hours. Backups and settings are under You."), 14)
         }
         frame("Plans", null, body)
     }

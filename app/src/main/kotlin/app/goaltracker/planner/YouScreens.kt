@@ -1,0 +1,160 @@
+package app.goaltracker.planner
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Build
+import android.text.InputType
+import android.util.Base64
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import app.goaltracker.core.Profile
+import app.goaltracker.core.Range
+import app.goaltracker.core.Settings
+import app.goaltracker.core.StateJson
+import app.goaltracker.core.Updates
+import app.goaltracker.core.Words
+import java.io.ByteArrayOutputStream
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/** The person: who they are, what they have done, and every setting of the app. Nothing here leaves the phone. */
+class YouScreen(app: MainActivity) : Screen(app) {
+    override val tab = Icon.YOU
+
+    override fun build(): View = ui.run {
+        val p = state.profile
+        val s = state.settings
+        fun set(change: (Settings) -> Settings) = app.change(null) { it.copy(settings = change(it.settings)) }
+        val body = column().apply {
+            val left = p.date?.let { it.toEpochDay() - today.toEpochDay() }
+            val goal = listOfNotNull(p.goal.ifEmpty { null }, p.date?.let { d -> Words.dateYear(d, today) + when { left!! > 1 -> ", in $left days"; left == 1L -> ", tomorrow"; left == 0L -> ", today"; else -> "" } }).joinToString("\n")
+            add(row(avatar(app, p, 64), column(text(p.name.ifEmpty { "Add your name" }, 20f, Weight.HEAVY), text(goal.ifEmpty { "And your main goal, if you like" }, 15f), gap = 2).grow(), icon(Icon.NEXT, Colors.INK, 20), gap = 14)
+                .box(Colors.YELLOW, 20).pad(16, 16).tap("Your profile") { app.show(ProfileScreen(app)) })
+            val t = planner.totals()
+            val numbers = listOf(number(t.sessions, if (t.sessions == 1) "session done" else "sessions done"), number(t.minutes / 60, if (t.minutes / 60 == 1) "hour" else "hours"), number(t.goals, if (t.goals == 1) "goal finished" else "goals finished"))
+            // Side by side, or under each other when the text is large.
+            add(if (resources.configuration.fontScale > 1.2f) column(*numbers.onEach { it.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) }.toTypedArray(), gap = 8) else row(*numbers.toTypedArray(), gap = 8), 10)
+
+            add(heading("Your day"), 24)
+            add(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, 8)
+            add(label("First day of the week"), 14)
+            add(choice(listOf(DayOfWeek.MONDAY to "Mon", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun"), s.weekStart) { d -> set { it.copy(weekStart = d) } }, 6)
+            add(label("Clock"), 14)
+            add(choice(listOf(false to "6:30 PM", true to "18:30"), s.clock24) { on -> set { it.copy(clock24 = on) } }, 6)
+
+            add(heading("Alerts"), 24)
+            add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
+            add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
+            add(setting("Quiet hours", s.quiet?.let { "${Words.time(it.from)} to ${Words.time(it.to)}" } ?: "Off") { Sheets.quiet(app) }, 8)
+            add(setting("Sound and vibration", "In your phone’s settings") { app.openSounds() }, 8)
+            if (Updater.available(app)) add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 8)
+
+            add(heading("Your progress"), 24)
+            add(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }, 8)
+            add(setting("Save a backup", "All plans and marks") { app.saveFile("goal-tracker-backup-$today.json", "application/json", StateJson.write(state)) }, 8)
+            add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
+
+            add(heading("The app"), 24)
+            if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
+            add(setting("About", "Version ${app.version()}") { app.show(AboutScreen(app)) }, 8)
+        }
+        frame("You", null, body)
+    }
+
+    private fun label(s: String) = ui.text(s, 15f, Weight.SEMI)
+
+    private fun number(n: Int, what: String) = ui.run { column(text("$n", 26f, Weight.HEAVY), text(what, 13f)).box(Colors.PALE, 16).pad(12, 10).grow() }
+}
+
+/** The picture, or the first letter of the name. */
+fun Ui.avatar(app: MainActivity, p: Profile, size: Int): View {
+    val pic = p.picture?.let { Pictures.read(it) }
+    val v: View = if (pic != null) ImageView(app).apply { setImageBitmap(pic) }
+    else FrameLayout(app).apply {
+        background = shape(Color.WHITE, size / 2)
+        addView(if (p.name.isEmpty()) icon(Icon.YOU, Colors.INK, size / 2) else text(p.name.take(1).uppercase(), size / 2.4f, Weight.HEAVY), FrameLayout.LayoutParams(if (p.name.isEmpty()) dp(size / 2) else WRAP_CONTENT, if (p.name.isEmpty()) dp(size / 2) else WRAP_CONTENT, Gravity.CENTER))
+    }
+    v.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+    v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    return v
+}
+
+/** Everything here is optional. It is saved with the plans, so a backup holds it too. */
+class ProfileScreen(app: MainActivity) : Screen(app) {
+    // Kept here while the person types, because the picture and the date come from other windows.
+    private var draft = app.state.profile
+
+    fun picture(data: String) { draft = draft.copy(picture = data); app.refresh() }
+
+    override fun build(): View = ui.run {
+        val body = column(gap = 10).apply {
+            add(row(avatar(app, draft, 88), column(second(if (draft.picture == null) "Choose a picture" else "Another picture") { app.pickPicture() }, if (draft.picture != null) second("Remove it") { draft = draft.copy(picture = null); app.refresh() } else null, gap = 8).grow(), gap = 16))
+            add(text("Name", 15f, Weight.SEMI), 18)
+            add(field("What should the app call you?", draft.name, type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS) { draft = draft.copy(name = it) }, 6)
+            add(text("Your main goal", 15f, Weight.SEMI), 16)
+            add(field("For example, pass the exam", draft.goal) { draft = draft.copy(goal = it) }, 6)
+            add(setting("By", draft.date?.let { Words.dateYear(it, today) } ?: "No date") { pickDate(draft.date ?: today.plusMonths(3), today) { draft = draft.copy(date = it); app.refresh() } }, 12)
+            if (draft.date != null) add(second("No date") { draft = draft.copy(date = null); app.refresh() }, 8)
+            add(note("All of this is optional. It stays on this phone and in your backup files."), 14)
+        }
+        frame("Your profile", null, body, main("Save") { val d = draft.copy(name = draft.name.trim(), goal = draft.goal.trim()); app.back(); app.change("Profile saved") { it.copy(profile = d) } }, app::back)
+    }
+}
+
+class AboutScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        val repo = Updates.repo(app.asset("updates.txt"))
+        frame("About", null, column(
+            column(text("Goal Tracker", 24f, Weight.HEAVY), text("Version ${app.version()}")).box(Colors.YELLOW, 20).pad(18, 16),
+            text("It turns your plan into a day with set times, and shows how far each finish date moves."),
+            note("Your plans, marks and profile stay on this phone. There is no account, no ads and no tracking. The app goes online only to read plans and its own updates from GitHub."),
+            if (repo == null) null else setting("Code and versions", "On GitHub") { app.openWeb("https://github.com/$repo") },
+            note("Font: Figtree, under the SIL Open Font License."), gap = 14), back = app::back)
+    }
+}
+
+/** Profile pictures as text, small enough to be saved with everything else. */
+object Pictures {
+    private const val SIDE = 256
+
+    fun load(c: Context, uri: Uri): String {
+        val big = if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            d.setTargetSampleSize(maxOf(1, minOf(info.size.width, info.size.height) / SIDE))
+        } else {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            c.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, o) }
+            o.inJustDecodeBounds = false; o.inSampleSize = maxOf(1, minOf(o.outWidth, o.outHeight) / SIDE)
+            c.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, o) }!!
+        }
+        return write(big)
+    }
+
+    /** The middle square, made small. */
+    fun write(b: Bitmap): String {
+        val side = minOf(b.width, b.height)
+        val square = Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+        val out = ByteArrayOutputStream()
+        Bitmap.createScaledBitmap(square, SIDE, SIDE, true).compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** The picture as a circle. */
+    fun read(s: String): Bitmap? = runCatching {
+        val b = Base64.decode(s, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        Bitmap.createBitmap(b.width, b.width, Bitmap.Config.ARGB_8888).also { Canvas(it).drawCircle(b.width / 2f, b.width / 2f, b.width / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }) }
+    }.getOrNull()
+}

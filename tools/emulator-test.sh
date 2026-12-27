@@ -58,6 +58,7 @@ if [[ "$NEXT" == live:* ]]; then
   for i in $(seq 1 40); do curl -fsS "$LIST" 2>/dev/null | grep -qF "\"${NEXT#live:}\"" && break; [ "$i" = 40 ] && { echo "The list doesn't name ${NEXT#live:}."; exit 1; }; sleep 20; done
 fi
 adb install -r "$FIRST"
+if [[ "$NEXT" == live:* ]]; then adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS; fi # as on a phone where the app is in use
 adb logcat -c || true # Android 8 sometimes refuses
 # Drawing starts in 5 minutes with an alert 3 minutes before, so that is due in about 2. It is over 10 minutes from now.
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
@@ -89,9 +90,8 @@ wait_for "Reading 1"; shot 4-today
 if [[ "$NEXT" == live:* ]]; then
   # The published version before this one looks at the real list. It must hear of the new one, and install it.
   tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
-  adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
-  adb shell am force-stop "$PKG"; open_app; sleep 5; adb shell input keyevent KEYCODE_HOME
-  adb shell cmd jobscheduler run -f "$PKG" 7 || true
+  # It looked when it was opened. Stopping it by force would take its notifications away, so it is only left.
+  adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7 || true
   update_itself "${NEXT#live:}"
   exit 0
 fi
@@ -112,7 +112,7 @@ tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for 
 adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
-for t in Week Goals Plans; do tap "$t"; shot "7-$t"; done
+for t in Week Goals Plans You; do tap "$t"; shot "7-$t"; done
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 LINK=github.com/octocat/Spoon-Knife
 # Some of GitHub's test machines point api.github.com at themselves, and the emulator takes that over. No app on
@@ -121,7 +121,7 @@ if adb shell ping -c 1 -W 5 api.github.com 2>/dev/null | head -1 | grep -qF "(12
   echo "::warning::This machine points api.github.com at itself. Reading one file by its link, not the repo's list."
   LINK=$LINK/blob/main/README.md
 fi
-tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
+tap "Plans"; tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
 tap "github.com/name/repo"; adb shell input text "$LINK"; sleep 1
 # The network or GitHub can fail for a moment. The app says so, and a person would tap again.
 for n in 10 20 40 60 0; do
@@ -150,7 +150,7 @@ adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?";
 tap "No, continue next time"; wait_for "New finish date"
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
 # The backup goes to a folder the person picks in Android's own window.
-adb shell mkdir -p /sdcard/Documents; tap "Plans"; adb shell input swipe 500 1500 500 500; sleep 1
+adb shell mkdir -p /sdcard/Documents; tap "You"; for _ in 1 2 3; do screen | grep "Automatic backup" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
 tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder
 any "Use this folder" "Select"; sleep 2; if screen | grep -i 'text="Allow"' > /dev/null; then tap "Allow"; fi
 for i in $(seq 1 15); do adb shell ls /sdcard/Documents | grep "goal-tracker-.*json" && break; [ "$i" = 15 ] && { echo "No backup in the folder."; shot failed; exit 1; }; sleep 1; done

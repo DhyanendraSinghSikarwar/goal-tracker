@@ -255,6 +255,14 @@ class Planner(val state: AppState, val today: LocalDate) {
 
     // ---- looking back ----
 
+    data class Totals(val sessions: Int, val minutes: Int, val goals: Int)
+
+    /** Everything done since the start: sessions, the time they took, and goals that are finished. */
+    fun totals(): Totals {
+        val done = state.marks.values.filter { it.status == Status.DONE || it.status == Status.PART }
+        return Totals(done.count { it.status == Status.DONE }, done.sumOf { it.length }, state.goals.count { !it.gone && !it.isHabit && forecast(it).finished })
+    }
+
     data class Advice(val goal: Goal, val from: DayOfWeek, val to: DayOfWeek, val at: Int?, val missed: Int, val planned: Int)
 
     /** A weekday that keeps going wrong, with a day that has room. Needs two misses to speak up. */
