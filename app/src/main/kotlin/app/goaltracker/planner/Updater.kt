@@ -56,6 +56,7 @@ object Updater {
     var watcher: (() -> Unit)? = null
 
     private const val JOB = 7
+    private const val PROTECT = "This phone stopped the update. That can be Google Play Protect, which doesn’t know apps from outside the Play Store, or a security setting. Your app stays as it was and goes on working."
     @Volatile private var cancelled = false
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -213,9 +214,10 @@ object Updater {
                 c.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PackageInstaller.STATUS_SUCCESS -> set(Step.Idle)
-            PackageInstaller.STATUS_FAILURE_ABORTED -> set(Step.Failed("The update wasn’t installed. You can try again at any time."))
+            // Play Protect can stop an install. Android then says that the check failed, not that the person cancelled.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> if (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.contains("VERIFICATION") == true) set(Step.Failed(PROTECT)) else set(Step.Failed("The update wasn’t installed. Your app stays as it was, and you can try again at any time."))
             PackageInstaller.STATUS_FAILURE_STORAGE -> set(Step.Failed("There isn’t enough room on this phone for the update."))
-            PackageInstaller.STATUS_FAILURE_BLOCKED -> set(Step.Failed("This phone blocked the update. Some phones need it allowed in their security settings."))
+            PackageInstaller.STATUS_FAILURE_BLOCKED -> set(Step.Failed(PROTECT))
             else -> set(Step.Failed("Android couldn’t install the update. Your app stays as it was."))
         }
     }

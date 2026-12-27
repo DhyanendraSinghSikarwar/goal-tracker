@@ -15,6 +15,7 @@
 
     <!-- No automatic cloud backup: progress stays on the phone unless the person saves a backup file. -->
     <application
+        android:enableOnBackInvokedCallback="true"
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
