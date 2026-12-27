@@ -2,6 +2,20 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 6,
+   "name": "1.4.1",
+   "date": "2026-12-27",
+   "file": "goal-tracker-1.4.1.apk",
+   "size": 946935,
+   "sha256": "0e7856b150757e1701c816af32b7d22db63a0e5955b155d99b0c43e057201092",
+   "minSdk": 26,
+   "notes": [
+    "Your profile: name, picture, main goal and date, and what you have done so far",
+    "A ready prompt that lets Claude or another assistant write or change your schedule",
+    "All settings in one place under \"You\", with quiet hours, a 24-hour clock and the first day of the week"
+   ]
+  },
+  {
    "code": 5,
    "name": "1.4.0",
    "date": "2026-12-27",
