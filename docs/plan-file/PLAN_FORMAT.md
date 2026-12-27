@@ -39,7 +39,7 @@ A listed session that is already done can be ticked: `- [x] First class`.
 
 ## Changing a plan later
 
-Keep the names of the goals the same. The app matches goals by name, so your progress stays. Sessions that are done keep their mark by their title, even when their number changes.
+Keep the names of the goals the same. The app matches goals by name, so your progress stays. When you do rename a goal, and its sessions or its days and times are the same, the app asks whether it goes on from the old one. Sessions that are done keep their mark by their title, even when their number changes.
 
 The hours in `## My day` are read again too. The app takes the ones that changed in the file, keeps the ones you changed in the app, and shows both before you use the new version.
 

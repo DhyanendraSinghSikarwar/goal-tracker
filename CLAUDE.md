@@ -20,6 +20,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
+  - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.

@@ -317,6 +317,16 @@ class AppTest {
         assertEquals(id, Draft.file(app, "another name.md", text, id).replaces); assertEquals(null, Draft.file(app, "another name.md", text).replaces)
     }
 
+    @Test fun `a goal with a new name keeps its marks, or starts over`() {
+        Store.set(context, used()); launch()
+        val old = app.state.g("Math practice"); val marks = app.state.marks
+        CheckScreen.open(app, Draft.file(app, "riya.md", plan.replace("## Goal: Math practice", "## Goal: Statistics practice"))); idle()
+        expect("Statistics practice"); expect("New name. It was Math practice"); shot("27c-new-name")
+        tap("Go on from Math practice, with its marks"); expect("Statistics practice is new"); expect("Math practice is no longer in the plan"); shot("27d-start-over")
+        tap("Go on from Math practice, with its marks"); tap("Use the new plan")
+        assertEquals(old.id, app.state.g("Statistics practice").id); assertEquals(marks, app.state.marks); assertTrue(app.state.goals.none { it.spec.name == "Math practice" })
+    }
+
     @Test fun `sessions without a mark are asked about`() {
         Store.set(context, stateWith(since = today.minusDays(3))); launch()
         expect("without a mark"); shot("28-unmarked"); tap("Mark"); shot("29-unmarked-list")

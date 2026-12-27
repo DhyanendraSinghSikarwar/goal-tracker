@@ -260,6 +260,31 @@ class PlannerTest {
         assertEquals(s.settings, kept.settings)
     }
 
+    @Test fun `a goal with a new name goes on from the old one`() {
+        val s = play(fresh, d(1, 4), d(1, 8))
+        val id = s.plans.single().id
+        val text = FILE.replace("## Goal: Spanish", "## Goal: Italian")
+        val after = s.use(text, d(1, 9), id)
+        assertEquals(s.g("Spanish").id, after.g("Italian").id); assertEquals(s.marks, after.marks); assertEquals(s.goals.size, after.goals.size)
+        assertEquals(s.g("Spanish").target, after.g("Italian").target)
+        val c = Actions.changes(s, after, id, d(1, 9)).single()
+        assertEquals("Italian", c.goal); assertEquals(PlanChange.Kind.CHANGED, c.kind); assertEquals(listOf("New name. It was Spanish"), c.notes)
+        // Or it starts over, when the person says so.
+        val over = Actions.usePlan(s, d(1, 9), "plan.md", SourceKind.FILE, null, PlanParser(d(1, 9)).parse(text), replaces = id, renamed = emptyMap())
+        assertTrue(over.g("Spanish").gone); assertEquals(0, Planner(over, d(1, 9)).forecast(over.g("Italian")).done)
+    }
+
+    @Test fun `a new goal beside an old one is not a new name`() {
+        fun renames(text: String) = Actions.renames(fresh, fresh.plans.single().id, PlanParser(sun3).parse(text))
+        assertEquals(emptyMap(), renames(FILE)); assertEquals(emptyMap(), renames(FILE.replace("## My day", "## Goal: Chess\n- Sessions: 24\n- Length: 45 min\n- Days: Mon, Wed, Fri\n- Time: 6:15 PM\n- Start: 4 Jan 2027\n## My day")))
+        // Another time as well as another name: nobody can tell, so it is a new goal.
+        assertEquals(emptyMap(), renames(FILE.replace("## Goal: Spanish", "## Goal: Italian").replaceFirst("- Time: 6:15 PM", "- Time: 8 PM")))
+        // Unless the sessions are the same ones.
+        val s = AppState().use(TITLED, sun3)
+        val new = TITLED.replace("Goal: Cases", "Goal: Case studies").replace("8 AM", "9 AM").replace("5. Five", "5. Last")
+        assertEquals(mapOf(PlanParser.keyFor("Case studies") to s.g("Cases").id), Actions.renames(s, s.plans.single().id, PlanParser(sun3).parse(new)))
+    }
+
     @Test fun `hours changed in the app stay when the file has the same hours`() {
         val mine = FixedBlock("Choir", setOf(DayOfWeek.THURSDAY), 19 * 60, 20 * 60)
         var s = play(fresh, d(1, 4), d(1, 5))

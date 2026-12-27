@@ -69,7 +69,12 @@ class Draft(val name: String, val source: SourceKind, val url: String?, val text
     /** Off when the person wants to keep the hours that are in the app. */
     var useDay = true
 
-    fun apply(state: AppState, today: LocalDate): AppState = Actions.usePlan(state, today, name, source, url, parsed, answers, replaces, useDay)
+    /** Goals with a new name that the person wants to start from zero. */
+    val startOver = HashSet<String>()
+
+    fun renamed(state: AppState): Map<String, Int> = replaces?.let { Actions.renames(state, it, parsed) }.orEmpty()
+
+    fun apply(state: AppState, today: LocalDate): AppState = Actions.usePlan(state, today, name, source, url, parsed, answers, replaces, useDay, renamed(state) - startOver)
 
     companion object {
         /** Plans in use. One from an unfinished first set-up isn't yet. */
@@ -240,6 +245,10 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
                     column(note("would be").apply { setTextColor(Colors.INK); gravity = Gravity.END }, text(Words.date(c.after!!), 30f, Weight.HEAVY).apply { gravity = Gravity.END }).grow()) else null,
                 gap = 6,
             ).box(Colors.YELLOW, 20).pad(16, 14), 10)
+            for ((key, old) in draft.renamed(state)) {
+                val was = state.goal(old)!!.spec.name
+                add(toggle("Go on from $was, with its marks", key !in draft.startOver) { if (it) draft.startOver -= key else draft.startOver += key; app.refresh() }, 8)
+            }
             if (hours.isNotEmpty()) {
                 add(column(text("Your fixed hours", 18f, Weight.BOLD), *(if (draft.useDay) hours else listOf("The hours in the app stay as they are.")).map { text(it, 15.5f) }.toTypedArray(), gap = 6).box(Colors.PALE, 20).pad(16, 14), 10)
                 add(toggle("Use the hours in this file", draft.useDay) { draft.useDay = it; app.refresh() }, 8)

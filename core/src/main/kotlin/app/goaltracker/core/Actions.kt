@@ -18,11 +18,13 @@ object Actions {
 
     /**
      * Adds a plan, or replaces the plan with the same id while keeping marks and changes made by hand.
-     * With [useDay], the sleep and fixed hours in the file are used as well.
+     * With [useDay], the sleep and fixed hours in the file are used as well. A goal in [renamed] goes on
+     * from the goal with that id, though its name is new.
      */
     fun usePlan(
         state: AppState, today: LocalDate, name: String, source: SourceKind, url: String?, parsed: ParsedPlan,
         answers: Map<String, Answers> = emptyMap(), replaces: Int? = null, useDay: Boolean = true,
+        renamed: Map<String, Int> = replaces?.let { renames(state, it, parsed) }.orEmpty(),
     ): AppState {
         val planId = replaces ?: state.nextId
         var next = if (replaces == null) state.nextId + 1 else state.nextId
@@ -36,7 +38,7 @@ object Actions {
         val fresh = mutableListOf<Goal>()
         for (raw in parsed.goals) {
             val a = answers[raw.key] ?: Answers()
-            val before = old[raw.key]
+            val before = old[raw.key] ?: renamed[raw.key]?.let { id -> old.values.firstOrNull { it.id == id } }
             var spec = raw.copy(total = raw.total ?: a.total, length = raw.length ?: a.length, days = raw.days ?: a.days)
             a.doneSoFar?.let { n -> spec = spec.copy(doneAlready = (1..minOf(n, spec.total ?: n)).toSet()) }
             if (before != null) spec = keepHandChanges(before, spec).let { s ->
@@ -65,6 +67,28 @@ object Actions {
                 else -> g.copy(target = shifted(state, out, g, today))
             }
         })
+    }
+
+    /**
+     * Goals with a new name that look like a goal which left the plan: the key of the new one, and the id of
+     * the old one. Most session names are the same, or the days, times and length are. Only clear pairs count.
+     */
+    fun renames(state: AppState, planId: Int, parsed: ParsedPlan): Map<String, Int> {
+        val all = state.goals.filter { it.planId == planId }
+        val names = parsed.goals.map { it.key }.toSet()
+        val left = all.filter { !it.gone && it.spec.key !in names }
+        val fresh = parsed.goals.filter { n -> all.none { it.spec.key == n.key } }
+        fun alike(o: GoalSpec, n: GoalSpec): Boolean {
+            if (o.kind != n.kind) return false
+            val a = o.titles.map { it.lowercase() }.toSet(); val b = n.titles.map { it.lowercase() }.toSet()
+            if (a.isNotEmpty() && b.isNotEmpty() && a.count { it in b } * 2 >= minOf(a.size, b.size)) return true
+            val timed = o.at != null || o.atByDay.isNotEmpty()
+            return timed && o.days == n.days && o.length == n.length && o.at == n.at && o.atByDay == n.atByDay && o.start == n.start && o.total == n.total
+        }
+        return fresh.mapNotNull { n ->
+            val o = left.filter { alike(it.spec, n) }.singleOrNull() ?: return@mapNotNull null
+            if (fresh.count { alike(o.spec, it) } == 1) n.key to o.id else null
+        }.toMap()
     }
 
     private fun sameLength(a: Goal, b: Goal) = a.total == b.total && a.days == b.days && a.spec.start == b.spec.start
@@ -140,6 +164,7 @@ object Actions {
     }
 
     private fun notes(o: Goal, n: Goal): List<String> = buildList {
+        if (o.spec.key != n.spec.key) add("New name. It was ${o.spec.name}")
         if (o.total != n.total) add("${o.total} sessions are now ${n.total}")
         if (o.spec.length != n.spec.length) add("Length: ${Words.length(o.length)} is now ${Words.length(n.length)}")
         if (o.days != n.days) add("Days: ${Words.days(o.days)} are now ${Words.days(n.days)}")
