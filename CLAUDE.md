@@ -51,7 +51,7 @@ On every push, `.github/workflows/check.yml` runs the tests, lint and a debug bu
 1. Raise `code` by 1 and set `name` in `version.properties`.
 2. Push to `main`. `.github/workflows/release.yml` runs the checks, builds and signs the install file, and publishes `v<name>` with `goal-tracker.apk`.
 
-It stops when the signing secrets are missing, and does nothing when that version is already released. `signing-certificate.sha256`, once it exists, holds the fingerprint that every release must match.
+It stops when the signing secrets are missing, and does nothing when that version is already released. `signing-certificate.sha256` holds the fingerprint that every release must match.
 
 ## Style
 

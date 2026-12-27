@@ -31,7 +31,7 @@ Android only installs an update that is signed with the same key as the version 
 2. In the repo on GitHub, open **Settings**, **Secrets and variables**, **Actions**, and add both as repository secrets.
 3. Save both in a password manager as well. Never put them in this repo.
 
-After the first release, put the certificate that the release run shows in its summary into a file named `signing-certificate.sha256`. The next releases then stop if the key is ever a different one. The certificate's number isn't secret.
+`signing-certificate.sha256` holds the fingerprint of the key that signed the first release. A release stops if the key is ever a different one. The fingerprint isn't secret.
 
 ## Make a new version
 
