@@ -8,7 +8,11 @@ object Words {
     private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
     private val LONG = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
+    /** Set from the settings whenever they are read or changed. */
+    @Volatile var clock24 = false
+
     fun time(minutes: Int): String {
+        if (clock24) return "%02d:%02d".format(minutes / 60 % 24, minutes % 60)
         val h = minutes / 60 % 24
         val m = minutes % 60
         return "${(h + 11) % 12 + 1}${if (m == 0) "" else ":%02d".format(m)} ${if (h < 12) "AM" else "PM"}"
@@ -38,6 +42,9 @@ object Words {
     fun dateLong(d: LocalDate): String = "${dayLong(d.dayOfWeek)}, ${d.dayOfMonth} ${LONG[d.monthValue - 1]}"
 
     fun count(n: Int, one: String, many: String = one + "s"): String = "$n ${if (n == 1) one else many}"
+
+    /** "1", "1 and 2", "1, 2 and 3". */
+    fun list(l: List<String>): String = if (l.size < 2) l.joinToString("") else "${l.dropLast(1).joinToString(", ")} and ${l.last()}"
 
     fun timeOf(s: GoalSpec): String = when {
         s.atByDay.isNotEmpty() -> s.atByDay.entries.sortedBy { it.key }.joinToString(", ") { "${day(it.key)} ${time(it.value)}" }

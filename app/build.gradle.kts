@@ -12,13 +12,14 @@ val keyFile: String? = System.getenv("SIGNING_KEY_FILE")
 
 android {
     namespace = "app.goaltracker.planner"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // Never change the id: phones would treat it as another app and lose the progress.
         applicationId = "app.goaltracker.planner"
         minSdk = 26
-        targetSdk = 34
+        // Play Protect warns about an app made for a much older Android than the phone has. Raise this every year.
+        targetSdk = 36
         // -PnextVersion makes the version after this one, for the test that updates the app from inside.
         val next = providers.gradleProperty("nextVersion").isPresent
         versionCode = version.getProperty("code").toInt() + if (next) 1 else 0
@@ -57,6 +58,8 @@ android {
     sourceSets["test"].resources.srcDir("src/test/resources")
 
     testOptions.unitTests.isIncludeAndroidResources = true
+    // A failed test says in the log what was on the screen.
+    testOptions.unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     lint {
         abortOnError = true
         textReport = true // so that a run's log shows every finding, not only the first

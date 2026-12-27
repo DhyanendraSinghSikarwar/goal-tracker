@@ -22,14 +22,21 @@ object StateJson {
                 "byHand" to JSONArray(g.changedByHand.map { it.name }), "gone" to g.gone, "paused" to g.paused, "spec" to spec(g.spec))
         })
         put("marks", arr(s.marks.values) { m ->
-            obj("slot" to m.slot, "goal" to m.goalId, "date" to m.date.toString(), "status" to m.status.name, "number" to m.number, "title" to m.title, "at" to m.at, "length" to m.length, "extra" to m.extra)
+            obj("slot" to m.slot, "goal" to m.goalId, "date" to m.date.toString(), "status" to m.status.name, "number" to m.number, "title" to m.title, "at" to m.at, "length" to m.length, "extra" to m.extra,
+                "more" to if (m.more.isEmpty()) null else arr(m.more) { c -> obj("number" to c.number, "title" to c.title) })
         })
+        put("skips", arr(s.skips.values) { k -> obj("slot" to k.slot, "date" to k.date.toString()) })
+        put("joins", arr(s.joins.values) { j -> obj("slot" to j.slot, "add" to j.add) })
+        put("again", arr(s.again) { a -> obj("goal" to a.goalId, "number" to a.number, "title" to a.title, "rounds" to a.rounds) })
         put("moves", arr(s.moves.values) { m -> obj("slot" to m.slot, "date" to m.date.toString(), "at" to m.at, "length" to m.length) })
         put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
         put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
         put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
+        put("profile", obj("name" to s.profile.name, "goal" to s.profile.goal, "date" to s.profile.date?.toString(), "picture" to s.profile.picture))
+        put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name))
         put("settings", s.settings.let { x ->
             obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
+                "quietFrom" to x.quiet?.from, "quietTo" to x.quiet?.to, "weekStart" to x.weekStart.name, "clock24" to x.clock24,
                 "daysOff" to JSONArray(x.daysOff.map { it.toString() }),
                 "fixed" to arr(x.fixed, ::block))
         })
@@ -52,9 +59,13 @@ object StateJson {
                 it.strings("byHand").map(Field::valueOf).toSet(), it.optBoolean("gone", false), it.optBoolean("paused", false))
         },
         marks = o.list("marks") {
-            Mark(it.getString("slot"), it.getInt("goal"), it.date("date")!!, Status.valueOf(it.getString("status")), it.int("number"), it.str("title"), it.int("at"), it.getInt("length"), it.optBoolean("extra", false))
+            Mark(it.getString("slot"), it.getInt("goal"), it.date("date")!!, Status.valueOf(it.getString("status")), it.int("number"), it.str("title"), it.int("at"), it.getInt("length"), it.optBoolean("extra", false),
+                it.list("more") { c -> Numbered(c.getInt("number"), c.str("title")) })
         }.associateBy { it.slot },
         moves = o.list("moves") { Move(it.getString("slot"), it.date("date")!!, it.int("at"), it.int("length")) }.associateBy { it.slot },
+        skips = o.list("skips") { Skip(it.getString("slot"), it.date("date")!!) }.associateBy { it.slot },
+        joins = o.list("joins") { Join(it.getString("slot"), it.optInt("add", 0)) }.associateBy { it.slot },
+        again = o.list("again") { Again(it.getInt("goal"), it.getInt("number"), it.str("title"), it.optInt("rounds", 1)) },
         extras = o.list("extras") { Extra(it.getInt("id"), it.getInt("goal"), it.date("date")!!, it.int("at")) },
         events = o.list("events") { Event(it.getInt("id"), it.getString("name"), it.date("date")!!, it.getInt("from"), it.getInt("to")) },
         tests = o.list("tests") { ShortTest(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.optBoolean("done", false)) },
@@ -62,11 +73,17 @@ object StateJson {
             val d = Settings()
             Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),
                 x.list("fixed", ::readBlock),
-                x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true))
+                x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true),
+                x.int("quietFrom")?.let { f -> x.int("quietTo")?.let { Range(f, it) } }, x.str("weekStart")?.let(DayOfWeek::valueOf) ?: d.weekStart, x.optBoolean("clock24", false))
         } ?: Settings(),
+        profile = o.optJSONObject("profile")?.let { Profile(it.optString("name"), it.optString("goal"), it.date("date"), it.str("picture")) } ?: Profile(),
+        look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL)) } ?: Look(),
         setUp = o.optBoolean("setUp", false),
         nextId = o.optInt("nextId", 1),
     )
+
+    /** A look that this version doesn't know is no reason to refuse a save. */
+    private inline fun <reified T : Enum<T>> pick(name: String?, other: T): T = enumValues<T>().firstOrNull { it.name == name } ?: other
 
     private fun spec(s: GoalSpec) = obj(
         "name" to s.name, "kind" to s.kind.name, "total" to s.total, "length" to s.length, "days" to s.days?.let(::days), "perWeek" to s.perWeek, "at" to s.at,

@@ -64,6 +64,9 @@ object Updates {
         return s.takeIf { it.startsWith("http") }?.let { if (it.endsWith("/")) it else "$it/" }
     }
 
+    /** "owner/repo" from the same setting, for a link to it. Null for a test address. */
+    fun repo(setting: String): String? = folder(setting)?.takeIf { mayRead(it) }?.split('/')?.let { "${it[3]}/${it[4]}" }
+
     /** Updates come from GitHub over a safe connection. A [test] build may also read from the computer that runs its emulator. */
     fun mayRead(url: String, test: Boolean = false): Boolean = try {
         URI(url).let { it.userInfo == null && (it.scheme == "https" && it.host == "raw.githubusercontent.com" && it.port == -1 || test && it.scheme == "http" && it.host == "10.0.2.2") }

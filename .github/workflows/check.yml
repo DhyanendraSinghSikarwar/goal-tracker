@@ -18,6 +18,13 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@v4
+      # The tests need a copy of Android from Maven, and that download fails now and then.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: android-14-robolectric-10818077-i7
+      - name: Get the Android that the tests run on
+        run: for i in 1 2 3 4; do mvn -q -B dependency:get -Dtransitive=false -Dartifact=org.robolectric:android-all-instrumented:14-robolectric-10818077-i7 && break; sleep 20; done
       - name: Tests, lint and a debug build
         env:
           SCREENS: ${{ github.workspace }}/screens
@@ -57,8 +64,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest Android the app supports, and a recent one with the notification permission.
-        api: [26, 34]
+        # The oldest Android the app supports, one with the notification permission, and the one it is made for.
+        include:
+          - { api: 26, target: default }
+          - { api: 34, target: default }
+          - { api: 36, target: google_apis }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -72,7 +82,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          target: default
+          target: ${{ matrix.target }}
           profile: pixel_5
           disable-animations: true
           script: bash tools/emulator-test.sh apk/app-debug.apk emulator-${{ matrix.api }} app.goaltracker.planner.debug apk/app-debug.apk apk/next

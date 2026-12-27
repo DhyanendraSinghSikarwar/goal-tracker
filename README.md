@@ -7,11 +7,12 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Where to practise:** a plan can name a page, a file or a book for each session. A tap opens it, from the day, the session or the alert.
 - **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
-- **Changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
+- **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.
+- **Other changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 
 It has no account and no server. Progress stays on the phone. The app can save a copy by itself each day, in a folder you choose, and keeps the last 7 days. It reads public GitHub repos without a login and never writes to them.
 
-The app looks for its own updates once a day, and when you open it. A notification tells you about each new version once. It shows what is new, downloads the file, checks it, and lets Android ask you before it installs. You can skip a version, look yourself with **Check for updates** under Plans, or turn the messages off.
+The app looks for its own updates once a day, and when you open it. A notification tells you about each new version once. It shows what is new, downloads the file, checks it, and lets Android ask you before it installs. You can skip a version, look yourself with **Check for updates** under You, or turn the messages off.
 
 ## Install it
 
@@ -27,7 +28,7 @@ A new version installs over the old one and keeps your progress.
 
 Start from [the template](docs/plan-file/template.md). [The format guide](docs/plan-file/PLAN_FORMAT.md) lists everything a plan can hold. You can also give that guide to an assistant such as Claude, together with a course outline, and ask it for a plan file. The app has a button that copies it.
 
-The quickest way: [CREATE_SCHEDULE_PROMPT.md](CREATE_SCHEDULE_PROMPT.md) has a ready prompt that lets Claude or another assistant ask about your goals and hours and write the file, and a second one for later changes.
+The quickest way: [CREATE_SCHEDULE_PROMPT.md](docs/plan-file/CREATE_SCHEDULE_PROMPT.md) has a ready prompt that lets Claude or another assistant ask about your goals and hours and write the file, and a second one for later changes.
 
 ## Signing key
 

@@ -20,6 +20,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `DayLayout.kt`: finds room in a day around sleep, fixed hours and events
   - `Planner.kt`: walks day by day from an `AppState`: sessions, finish dates, real pace, catch-up, advice
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
+  - Class numbers aren't tied to days: `Planner` gives the open classes (`AppState.openNumbers`) to the places from today on. So a class that isn't taken moves by itself. `Skip` is a place that can't be used, `Again` a class that needs more sessions, `Join` more classes in one place
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
   - When a session is over, the alert asks "Did you finish this topic?", and Today asks again until there is an answer (`Planner.waiting`). No answer changes nothing
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
@@ -33,9 +34,10 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
+  - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
-- `docs/plan-file/`: the format guide and the template. Both ship inside the app, so change them together with `PlanParser.kt`.
+- `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.
 
 To add something a person can do: write it in `Actions.kt` with a test, then add a screen that shows the moved dates before saving (`Sheets.kt` has the pattern) and saves through `app.change(...)`, which gives an Undo.
 
@@ -54,7 +56,7 @@ cd tools/local-check && SCREENS=/tmp/screens ../../gradlew test
 
 The second compiles the app against a copy of Android from Maven Central, taps through the screens, and saves a picture of each one in the folder in `SCREENS`. Look at the pictures after changing a screen.
 
-On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8 and 14 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, reads a public repo, and lets the app update itself to a next version (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
+On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8, 14 and 16 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, reads a public repo, and lets the app update itself to a next version (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
 
 ## Release
 

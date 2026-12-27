@@ -446,6 +446,96 @@ class PlannerTest {
         assertFalse(alerts.first { it.title.startsWith("Spanish") }.text.contains("Where"))
     }
 
+    // ---- into the next session, and several classes in one ----
+
+    private fun Planner.open(name: String, on: LocalDate) = sessionsOn(on).single { it.goal.spec.name == name && it.status == null }
+    private fun Planner.end(name: String) = forecast(state.g(name)).onSchedule
+
+    @Test fun `a class that can't be done goes to the next place and the rest moves by one`() {
+        val p = Planner(fresh, sun3); val s = p.open("Spanish", d(1, 4)); val next = p.nextAfter(s)!!
+        assertEquals(d(1, 6), next.date)
+        val after = Actions.skip(fresh, s, next); val q = Planner(after, sun3)
+        assertTrue(q.sessionsOn(d(1, 4)).none { it.goal.spec.name == "Spanish" })
+        assertEquals(1, q.open("Spanish", d(1, 6)).number); assertEquals(2, q.open("Spanish", d(1, 8)).number)
+        assertEquals(p.sessionsOn(p.end("Spanish")!!).first { it.goal.spec.name == "Spanish" }.let { d(3, 1) }, q.end("Spanish"))
+        assertEquals(fresh, Actions.putBack(after, s.slot)); assertEquals(after, StateJson.read(StateJson.write(after)))
+        // It isn't missed later, and never asked about.
+        val later = Planner(after, d(1, 5)); assertTrue(later.unmarked().none { it.goal.spec.name == "Spanish" }); assertEquals(0 to 0, later.recent(after.g("Spanish")))
+        // Two in a row.
+        val two = q.open("Spanish", d(1, 6)).let { Actions.skip(after, it, q.nextAfter(it)) }
+        assertEquals(1, Planner(two, sun3).open("Spanish", d(1, 8)).number); assertEquals(d(3, 3), Planner(two, sun3).end("Spanish"))
+    }
+
+    @Test fun `a class without an answer moves by itself, and an answer later moves the rest back`() {
+        val end = Planner(fresh, sun3).end("Spanish")
+        val one = Planner(fresh, d(1, 5)); assertEquals(1, one.open("Spanish", d(1, 6)).number); assertTrue(one.end("Spanish")!! > end!!)
+        val two = Planner(fresh, d(1, 8)); assertEquals(1, two.open("Spanish", d(1, 8)).number); assertTrue(two.end("Spanish")!! > one.end("Spanish")!!)
+        // A goal with a place every weekday does the same.
+        assertEquals(1, two.open("Practice", d(1, 8)).number)
+        val did = two.unmarked().last { it.goal.spec.name == "Spanish" }.let { Actions.mark(fresh, it, Status.DONE) }
+        assertEquals(2, Planner(did, d(1, 8)).open("Spanish", d(1, 8)).number); assertEquals(one.end("Spanish"), Planner(did, d(1, 8)).end("Spanish"))
+    }
+
+    @Test fun `one more session repeats the class in the next place`() {
+        val p = Planner(fresh, sun3); val g = fresh.g("Spanish"); val s = p.open("Spanish", d(1, 4))
+        val more = Actions.oneMore(fresh, g.id, s.number!!); val q = Planner(more, sun3)
+        assertEquals(listOf(1, 1, 2), listOf(d(1, 4), d(1, 6), d(1, 8)).map { q.open("Spanish", it).number })
+        assertTrue(q.open("Spanish", d(1, 6)).again); assertFalse(q.open("Spanish", d(1, 4)).again); assertEquals(d(3, 1), q.end("Spanish")); assertEquals(g.total + 1, q.forecast(g).total)
+        assertEquals(fresh, Actions.oneMore(more, g.id, 1, -1)); assertEquals(more, StateJson.read(StateJson.write(more)))
+        // Done once, it comes again. Done twice, the next class is on.
+        val once = Actions.mark(more, s, Status.DONE); val r = Planner(once, d(1, 5)); assertEquals(1, r.open("Spanish", d(1, 6)).number); assertTrue(r.open("Spanish", d(1, 6)).again); assertEquals(1, r.forecast(g).done)
+        val twice = Actions.mark(once, r.open("Spanish", d(1, 6)), Status.DONE); assertEquals(2, Planner(twice, d(1, 7)).open("Spanish", d(1, 8)).number); assertEquals(2, Planner(twice, d(1, 7)).forecast(g).done)
+        // Also after it was done.
+        val late = Actions.oneMore(Actions.mark(fresh, s, Status.DONE), g.id, 1); assertEquals(1, Planner(late, d(1, 5)).open("Spanish", d(1, 6)).number)
+        // A new version of the plan keeps both sessions.
+        assertEquals(twice.marks, twice.use(FILE, d(1, 7), replaces = twice.plans.single().id).marks)
+    }
+
+    @Test fun `two classes in one session finish the goal earlier and count as two`() {
+        val p = Planner(fresh, sun3); val s = p.open("Spanish", d(1, 4))
+        val two = Actions.classesIn(fresh, s, 2); val q = Planner(two, sun3); val t = q.open("Spanish", d(1, 4))
+        assertEquals(listOf(1, 2), t.numbers); assertEquals("Spanish 1 and 2", Alerts.label(t)); assertEquals(s.length, t.length); assertTrue(q.end("Spanish")!! < p.end("Spanish")!!)
+        assertEquals(fresh, Actions.classesIn(two, t, 1))
+        val done = Actions.mark(two, t, Status.DONE); assertEquals(setOf(1, 2), done.doneNumbers(done.g("Spanish")))
+        assertEquals(done, StateJson.read(StateJson.write(done))); assertEquals(2 to 2, Planner(done, d(1, 5)).recent(done.g("Spanish")))
+        assertEquals(4, Actions.planTests(done, t.slot, Actions.Recall.SOME, d(1, 4)).tests.size)
+        // Only the first got done: the second comes next.
+        val half = Actions.mark(two, t, Status.DONE, only = 1); assertEquals(2, Planner(half, sun3).open("Spanish", d(1, 6)).number)
+        val none = Planner(Actions.mark(two, t, Status.PART), sun3).open("Spanish", d(1, 6)); assertEquals(1, none.number); assertTrue(none.continued)
+        // A day later, unanswered, it still stands for two.
+        val late = Planner(two, d(1, 5)).unmarked().single { it.goal.spec.name == "Spanish" }; assertEquals(2, late.classes)
+        assertEquals(listOf(1, 2), Actions.mark(two, late, Status.DONE).marks.getValue(late.slot).classes.map { it.number })
+        // When it can't be done, both go into the next one.
+        val gone = Planner(Actions.skip(two, t, q.nextAfter(t)), sun3); assertEquals(listOf(1, 2), gone.open("Spanish", d(1, 6)).numbers)
+        // The last session holds only what is left.
+        val end = p.sessionsOn(p.end("Spanish")!!).single { it.goal.spec.name == "Spanish" }
+        assertEquals(1, Planner(Actions.classesIn(fresh, end, 3), sun3).open("Spanish", end.date).numbers.size)
+    }
+
+    @Test fun `every session of any goal can be left out, and two can change places`() {
+        val p = Planner(fresh, sun3)
+        for (n in 0L..13L) for (s in p.sessionsOn(sun3.plusDays(n))) {
+            val next = p.nextAfter(s)!!
+            val q = Planner(Actions.skip(fresh, s, next), sun3); val then = q.sessionsOn(next.date).single { it.slot == next.slot }
+            assertTrue(q.sessionsOn(s.date).none { it.slot == s.slot }); assertEquals(s.number, then.number)
+        }
+        val a = p.open("Spanish", d(1, 4)); val b = p.open("Practice", d(1, 5))
+        val q = Planner(Actions.swap(fresh, a, b), sun3)
+        assertEquals(b.at, q.sessionsOn(d(1, 5)).single { it.slot == a.slot }.at); assertEquals(a.at, q.sessionsOn(d(1, 4)).single { it.slot == b.slot }.at)
+    }
+
+    @Test fun `profile and settings are saved, and older saves get the defaults`() {
+        val a = fresh.copy(profile = Profile("Riya", "Pass the exam", d(6, 1), "abc"), look = Look(Theme.DARK, Accent.BLUE, TextSize.LARGE), settings = fresh.settings.copy(quiet = Range(1320, 420), weekStart = DayOfWeek.SUNDAY, clock24 = true))
+        assertEquals(a, StateJson.read(StateJson.write(a)))
+        val old = org.json.JSONObject(StateJson.write(fresh)).apply { remove("profile"); remove("look"); getJSONObject("settings").apply { listOf("quietFrom", "quietTo", "weekStart", "clock24").forEach(::remove) } }
+        assertEquals(fresh, StateJson.read(old.toString()))
+        assertTrue(a.settings.quietAt(1400)); assertTrue(a.settings.quietAt(0)); assertFalse(a.settings.quietAt(420)); assertFalse(a.settings.quietAt(720)); assertFalse(Settings().quietAt(0))
+        assertEquals(d(1, 3), a.settings.weekOf(d(1, 9))); assertEquals(d(1, 10), a.settings.weekOf(d(1, 10))); assertEquals(d(1, 4), Settings().weekOf(d(1, 10)))
+        try { Words.clock24 = true; assertEquals("18:05", Words.time(1085)); assertEquals("00:00", Words.time(1440)) } finally { Words.clock24 = false }
+        val t = Planner(missTwo(), d(1, 15)).totals()
+        assertEquals(missTwo().marks.values.count { it.status == Status.DONE }, t.sessions); assertEquals(0, t.goals)
+    }
+
     @Test fun `everything survives saving and loading`() {
         var s = missTwo()
         s = Actions.catchUp(s, s.g("Spanish").id, Planner(s, d(1, 15)).catchUp(s.g("Spanish")).first())

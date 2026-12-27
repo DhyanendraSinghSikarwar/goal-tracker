@@ -66,7 +66,19 @@ data class Settings(
     val alertMinutes: Int = 10,
     val askAfter: Boolean = true,
     val shortTests: Boolean = true,
-)
+    /** Alerts in these hours come without a sound. */
+    val quiet: Range? = null,
+    val weekStart: DayOfWeek = DayOfWeek.MONDAY,
+    val clock24: Boolean = false,
+) {
+    fun quietAt(minute: Int): Boolean = quiet?.let { if (it.from <= it.to) minute in it.from until it.to else minute >= it.from || minute < it.to } == true
+
+    /** The first day of the week that [date] is in. */
+    fun weekOf(date: LocalDate): LocalDate = date.minusDays(Math.floorMod(date.dayOfWeek.value - weekStart.value, 7).toLong())
+}
+
+/** Who uses the app. All of it is optional and stays on the phone. [picture] is a small JPEG as Base64. */
+data class Profile(val name: String = "", val goal: String = "", val date: LocalDate? = null, val picture: String? = null)
 
 enum class SourceKind { FILE, PASTED, GITHUB, BY_HAND }
 
@@ -111,6 +123,9 @@ data class Goal(
  */
 enum class Status { DONE, SHORT, MISSED, PART }
 
+/** One class of a goal: its number and its name in the plan. */
+data class Numbered(val number: Int, val title: String?)
+
 /** What happened to one session. [slot] says which place in the schedule it was. */
 data class Mark(
     val slot: String,
@@ -123,7 +138,20 @@ data class Mark(
     val length: Int,
     /** True for a session that was added to catch up, so it doesn't count as planned. */
     val extra: Boolean = false,
-)
+    /** The classes after [number], when more than one was done in this session. */
+    val more: List<Numbered> = emptyList(),
+) {
+    val classes: List<Numbered> get() = listOfNotNull(number?.let { Numbered(it, title) }) + more
+}
+
+/** A place the person can't use. Its class goes into the next place of the goal, and every later one moves by one. */
+data class Skip(val slot: String, val date: LocalDate)
+
+/** A class that needs [rounds] more sessions. Each one takes the next place of the goal, and the later classes move by one. */
+data class Again(val goalId: Int, val number: Int, val title: String?, val rounds: Int)
+
+/** [add] more classes in one session. */
+data class Join(val slot: String, val add: Int)
 
 /** One session moved by hand to another date or time. */
 data class Move(val slot: String, val date: LocalDate, val at: Int?, val length: Int? = null)
@@ -143,19 +171,42 @@ data class AppState(
     val marks: Map<String, Mark> = emptyMap(),
     val moves: Map<String, Move> = emptyMap(),
     val extras: List<Extra> = emptyList(),
+    val skips: Map<String, Skip> = emptyMap(),
+    val joins: Map<String, Join> = emptyMap(),
+    val again: List<Again> = emptyList(),
     val events: List<Event> = emptyList(),
     val tests: List<ShortTest> = emptyList(),
     val settings: Settings = Settings(),
+    val profile: Profile = Profile(),
+    val look: Look = Look(),
     val setUp: Boolean = false,
     val nextId: Int = 1,
 ) {
     fun goal(id: Int): Goal? = goals.firstOrNull { it.id == id }
 
+    /** How many classes a place holds. */
+    fun classesIn(slot: String): Int = 1 + (joins[slot]?.add ?: 0)
+
+    /** How many sessions a class needs. */
+    fun rounds(goalId: Int, number: Int): Int = 1 + (again.firstOrNull { it.goalId == goalId && it.number == number }?.rounds ?: 0)
+
+    /** The classes still to do, in order. One that needs more sessions is in it more than once. */
+    fun openNumbers(goal: Goal): List<Int> {
+        if (goal.isHabit) return emptyList()
+        val did = marks.values.filter { it.goalId == goal.id && it.status == Status.DONE }.flatMap { m -> m.classes.map { it.number } }.groupingBy { it }.eachCount()
+        return (1..goal.total).flatMap { n -> List(maxOf(0, rounds(goal.id, n) - maxOf(did[n] ?: 0, if (n in goal.spec.doneAlready) 1 else 0))) { n } }
+    }
+
     /** Session numbers that are done, from the plan and from marks. */
     fun doneNumbers(goal: Goal): Set<Int> =
-        goal.spec.doneAlready + marks.values.filter { it.goalId == goal.id && it.status == Status.DONE }.mapNotNull { it.number }
+        goal.spec.doneAlready + marks.values.filter { it.goalId == goal.id && it.status == Status.DONE }.flatMap { m -> m.classes.map { it.number } }
 
     /** Session numbers that were started and still go on. */
     fun startedNumbers(goal: Goal): Set<Int> =
-        marks.values.filter { it.goalId == goal.id && it.status == Status.PART }.mapNotNull { it.number }.toSet() - doneNumbers(goal)
+        marks.values.filter { it.goalId == goal.id && it.status == Status.PART }.flatMap { m -> m.classes.map { it.number } }.toSet() - doneNumbers(goal)
+
+    companion object {
+        /** More than this in one session is a plan nobody keeps. */
+        const val MOST_CLASSES = 4
+    }
 }
