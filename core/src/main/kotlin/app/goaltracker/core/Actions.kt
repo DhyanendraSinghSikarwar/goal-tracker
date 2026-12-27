@@ -149,6 +149,33 @@ object Actions {
         })
     }
 
+    // ---- goals made in the app ----
+
+    /** Adds a goal that was typed in the app. All of them share one plan. Null when one has that name already. */
+    fun addGoal(state: AppState, today: LocalDate, spec: GoalSpec): AppState? {
+        val plan = state.plans.firstOrNull { it.source == SourceKind.BY_HAND } ?: Plan(state.nextId, "My own goals", SourceKind.BY_HAND, readOn = today)
+        val first = state.plans.none { it.id == plan.id }
+        if (state.goals.any { it.planId == plan.id && it.spec.key == spec.key }) return null
+        val id = state.nextId + if (first) 1 else 0
+        val out = state.copy(plans = if (first) state.plans + plan else state.plans, goals = state.goals + Goal(id, plan.id, spec, since = today), nextId = id + 1)
+        return if (spec.kind == GoalKind.HABIT) out else out.copy(goals = out.goals.map { if (it.id == id) it.copy(target = Planner(out, today).forecast(it).onSchedule) else it })
+    }
+
+    /** Changes the name or the topics of such a goal. Its marks stay. Null when another one has the new name. */
+    fun editOwn(state: AppState, id: Int, today: LocalDate, change: (GoalSpec) -> GoalSpec): AppState? {
+        val g = state.goal(id) ?: return state
+        val spec = change(g.spec)
+        if (state.goals.any { it.id != id && it.planId == g.planId && it.spec.key == spec.key }) return null
+        return followEdits(state, renumber(state, state.copy(goals = state.goals.map { if (it.id == id) it.copy(spec = spec) else it })), today)
+    }
+
+    /** Its plan goes with the last one. */
+    fun removeOwn(state: AppState, id: Int): AppState {
+        val g = state.goal(id) ?: return state
+        val out = dropGoals(state, setOf(id))
+        return if (out.goals.any { it.planId == g.planId }) out else out.copy(plans = out.plans.filter { it.id != g.planId })
+    }
+
     fun changes(before: AppState, after: AppState, planId: Int, today: LocalDate): List<PlanChange> {
         val a = Planner(before, today)
         val b = Planner(after, today)

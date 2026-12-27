@@ -214,6 +214,29 @@ class AppTest {
         expect("No plan yet"); assertEquals(AppState(look = s.look), app.state); shot("97-deleted"); tap("Undo"); assertEquals(s, app.state)
     }
 
+    private fun fields() = all().filterIsInstance<EditText>().toList()
+
+    @Test fun `a first goal without any file`() {
+        launch(); tap("Add one goal. Type its name, days and time. No file needed"); shot("98-goal-form"); tap("Add it"); expect("Add a goal")
+        fields()[0].setText("Guitar lessons"); idle(); expect("20 sessions, finished on"); fields()[1].setText("Chords\nRhythm"); idle(); tap("More, How many"); expect("21 sessions, finished on")
+        shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours"); tap("Build my day"); assertTrue(app.state.setUp)
+        val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertNotNull(g.target)
+        tap("Plans"); expect("Made in the app"); shot("100-own-plan")
+        // A habit, next to it.
+        tap("Goals"); tap("Add a goal"); tap("It is a habit"); expect("A habit has no end"); fields().single().setText("Guitar lessons"); idle(); tap("Add it"); expect("Add a goal")
+        fields().single().setText("Evening walk"); idle(); shot("101-habit-form"); tap("Add it"); assertTrue(app.state.g("Evening walk").isHabit)
+        app.show(GoalScreen(app, g.id)); idle(); shot("102-own-goal"); tap("Name, Guitar lessons"); fields().single().setText("Guitar"); tap("Save"); expect("Guitar"); assertEquals("Guitar", app.state.goal(g.id)!!.spec.name)
+        tap("Topics, 2 topics"); shot("103-topics"); fields().single().setText("Tuning\nChords\nRhythm"); tap("Save"); expect("3 topics")
+        tap("Remove this goal"); tap("Remove"); assertEquals(1, app.state.goals.size); tap("Undo"); assertEquals(2, app.state.goals.size)
+    }
+
+    @Test fun `all sessions of a goal`() {
+        Store.set(context, used()); launch(); app.show(GoalScreen(app, app.state.g("Math practice").id)); idle()
+        val done = app.state.doneNumbers(app.state.g("Math practice")).size; tap("All sessions, $done done"); expect("To do, ${60 - done}"); expect("Session ${done + 1}"); shot("104-sessions")
+        tap("Show ${60 - done - 30} more"); expect("Session 60"); tap("Done, $done"); expect("Session 1"); shot("105-sessions-done"); tap("Math practice 1, done"); expect("Take the mark off"); tap("Take the mark off"); tap("Done, ${done - 1}")
+        assertFalse(texts().any { it == "Session 1" })
+    }
+
     @Test fun `from an empty app to a planned day`() {
         launch()
         expect("No plan yet"); shot("01-start")

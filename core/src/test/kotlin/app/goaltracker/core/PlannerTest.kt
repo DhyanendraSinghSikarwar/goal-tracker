@@ -502,6 +502,24 @@ class PlannerTest {
         assertEquals("6:15 PM", Glance.of(s, d(1, 4).atTime(8, 30)).top)
     }
 
+    @Test fun `a goal typed in the app behaves like one from a file`() {
+        val spec = GoalSpec("Guitar", total = 6, length = 30, days = setOf(DayOfWeek.TUESDAY), at = 20 * 60, titles = listOf("Chords", "Rhythm"))
+        val a = Actions.addGoal(fresh, sun3, spec)!!; val g = a.g("Guitar")
+        assertEquals(fresh.plans.size + 1, a.plans.size); assertEquals(SourceKind.BY_HAND, a.plans.last().source); assertEquals(d(2, 9), g.target); assertEquals(a, StateJson.read(StateJson.write(a)))
+        assertNull(Actions.addGoal(a, sun3, spec.copy(name = "guitar")))
+        val b = Actions.addGoal(a, sun3, GoalSpec("Walk", GoalKind.HABIT, length = 20, days = setOf(DayOfWeek.SUNDAY)))!!
+        assertEquals(a.plans.size, b.plans.size); assertEquals(b.goals.size, b.goals.map { it.id }.toSet().size)
+        // Its marks stay when the name and the topics change. A done topic keeps its mark at its new place.
+        val s = Planner(b, sun3).open("Guitar", d(1, 5)); val done = Actions.mark(b, s, Status.DONE)
+        assertNull(Actions.editOwn(done, g.id, sun3) { it.copy(name = "Walk") })
+        val c = Actions.editOwn(done, g.id, sun3) { it.copy(name = "Bass", titles = listOf("Tuning", "Chords", "Rhythm")) }!!
+        assertEquals(setOf(2), c.doneNumbers(c.g("Bass"))); assertEquals(1, Planner(c, d(1, 6)).open("Bass", d(1, 12)).number)
+        val all = Planner(c, d(1, 6)).allOf(c.g("Bass")); assertEquals((1..6).toList(), all.map { it.number }); assertEquals(listOf(d(1, 12), d(1, 5), d(1, 19)), all.take(3).map { it.date }); assertEquals(listOf(false, true, false), all.take(3).map { it.done })
+        // The plan goes with its last goal.
+        val e = Actions.removeOwn(c, g.id); assertEquals(b.plans.size, e.plans.size); assertTrue(e.marks.values.none { it.goalId == g.id })
+        assertEquals(fresh.plans, Actions.removeOwn(e, e.g("Walk").id).plans)
+    }
+
     // ---- into the next session, and several classes in one ----
 
     private fun Planner.open(name: String, on: LocalDate) = sessionsOn(on).single { it.goal.spec.name == name && it.status == null }

@@ -43,10 +43,12 @@ class StartScreen(app: MainActivity) : Screen(app) {
         val adding = state.setUp
         frame(if (adding) "Add a plan" else "No plan yet", if (adding) "Your other plans stay as they are." else "Add one, and the app builds your day around it.", column(
             if (adding) null else prompt(adding),
+            if (adding) null else own(),
             option(Icon.UPLOAD, "Upload a file", "An MD file from your phone") { app.pickPlan() },
             option(Icon.CLOUD, "Read it from GitHub", "A link to any public repo, no login") { app.show(GitHubScreen(app)) },
             option(Icon.PASTE, "Paste the text", "Copy a plan and paste it here") { app.show(PasteScreen(app, "")) },
             if (adding) prompt(adding) else null,
+            if (adding) own() else null,
             option(Icon.PAGE, "Start from the template", "Change it to your own goals and hours") { app.show(PasteScreen(app, app.asset("template.md"))) },
             if (adding) null else space(8),
             if (adding) null else text("I have a backup file", 15f, Weight.BOLD, center = true).pad(8, 12).tap { app.pickBackup() },
@@ -57,6 +59,8 @@ class StartScreen(app: MainActivity) : Screen(app) {
 
     /** Without a file yet, this is where to begin. */
     private fun prompt(adding: Boolean) = option(Icon.CHAT, "Get the prompt to make a schedule", "Claude or another assistant asks about your goals and writes the file") { Sheets.assistant(app, adding) }
+
+    private fun own() = option(Icon.PLUS, "Add one goal", "Type its name, days and time. No file needed") { app.show(GoalForm(app)) }
 
     private fun option(icon: Icon, name: String, sub: String, action: () -> Unit) = ui.run {
         val badge = FrameLayout(context).apply { background = shape(Colors.ACCENT, 12); addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)) }
@@ -87,14 +91,14 @@ class Draft(val name: String, val source: SourceKind, val url: String?, val text
 
         /** A file with the name of an uploaded plan is a new version of it. So is any file that was picked for the plan [of]. */
         fun file(app: MainActivity, name: String, text: String, of: Int? = null): Draft {
-            val old = known(app).firstOrNull { it.id == of } ?: known(app).firstOrNull { it.source != SourceKind.GITHUB && plain(it.name) == plain(name) }
+            val old = known(app).firstOrNull { it.id == of } ?: known(app).firstOrNull { (it.source == SourceKind.FILE || it.source == SourceKind.PASTED) && plain(it.name) == plain(name) }
             return Draft(old?.name ?: name, old?.source ?: SourceKind.FILE, null, text, PlanParser(LocalDate.now()).parse(text), old?.id)
         }
 
         fun pasted(app: MainActivity, text: String): Draft {
             val p = PlanParser(LocalDate.now()).parse(text)
             val name = p.title.ifEmpty { p.goals.firstOrNull()?.name ?: "My plan" }
-            val old = known(app).firstOrNull { it.source != SourceKind.GITHUB && it.name == name }
+            val old = known(app).firstOrNull { (it.source == SourceKind.FILE || it.source == SourceKind.PASTED) && it.name == name }
             return Draft(name, SourceKind.PASTED, null, text, p, old?.id)
         }
 

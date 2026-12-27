@@ -2,6 +2,10 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.9 (28 Dec 2026)
+- Add a goal in the app, without a file, and change its name and topics later
+- See all sessions of a goal: what is done, and the day of each one still to do
+
 ## 1.4.8 (28 Dec 2026)
 - Help under "You": short answers, and a button that takes you to the right place
 - A short guide for new users

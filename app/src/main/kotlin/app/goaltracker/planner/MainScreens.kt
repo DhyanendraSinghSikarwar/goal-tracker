@@ -279,6 +279,7 @@ class GoalsScreen(app: MainActivity) : Screen(app) {
                 add(line())
             }
             if (courses.isNotEmpty()) add(note("The strong colour is done, the next is one month from now, and the faintest is two months, if you keep to the plan."), 12)
+            add(main("Add a goal") { app.show(GoalForm(app)) }, 14)
             add(second("Look back at your week") { app.show(ReviewScreen(app)) }, 14)
             if (courses.isNotEmpty()) add(second("Find a session") { app.show(FindScreen(app)) }, 8)
         }
@@ -305,11 +306,15 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
                 val (planned, did) = planner.recent(g)
                 add(column(text("$did of $planned", 34f, Weight.HEAVY), text("done in the last 4 weeks. One missed day doesn’t reset anything.")).box(Colors.ACCENT, 20).pad(18, 16))
             } else finish(planner.forecast(g))
+            val own = state.plans.firstOrNull { it.id == g.planId }?.source == SourceKind.BY_HAND
             add(heading("Plan"), 22)
+            if (own) add(setting("Name", g.spec.name) { Sheets.rename(app, g) }, 8)
+            if (own && !g.isHabit) add(setting("Topics", if (g.spec.titles.isEmpty()) "none yet" else Words.count(g.spec.titles.size, "topic")) { Sheets.topics(app, g) }, 8)
             add(setting("Days", Words.days(g.days).replaceFirstChar { it.uppercase() }) { Sheets.days(app, g) }, 8)
             add(setting("Time", Words.timeOf(g.spec).replaceFirstChar { it.uppercase() }) { Sheets.time(app, g) }, 8)
             add(setting("Length", Words.length(g.length)) { Sheets.length(app, g) }, 8)
             if (!g.isHabit) add(setting("Sessions", "${g.total}${if (g.added != 0) " (${if (g.added > 0) "+" else ""}${g.added} in the app)" else ""}") { Sheets.extraClasses(app, g) }, 8)
+            if (!g.isHabit) add(setting("All sessions", "${planner.forecast(g).done} done") { app.show(SessionsScreen(app, g.id)) }, 8)
             if (!g.isHabit) add(setting("Needed for", g.spec.milestone ?: "nothing yet") { Sheets.milestone(app, g) }, 8)
             add(setting("Backup plan", g.spec.backup?.text ?: "none yet") { Sheets.backup(app, g) }, 8)
             // What comes next, and where to practise it.
@@ -320,6 +325,7 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
             }
             add(second("I did one more today") { app.change("One more ${g.spec.name} done") { Actions.didOneMore(it, g.id, today, app.nowMinutes()) } }, 18)
             add(second(if (g.paused) "Start again" else "Pause this goal") { app.change(if (g.paused) "Started again" else "Paused") { Actions.pause(it, g.id, !g.paused) } }, 8)
+            if (own) add(second("Remove this goal") { Sheets.confirm(app, "Remove ${g.spec.name}?", "Everything you marked in it goes too.", "Remove") { app.back(); app.change("${g.spec.name} removed") { Actions.removeOwn(it, g.id) } } }, 8)
         }
         frame(g.spec.name, state.plans.firstOrNull { it.id == g.planId }?.name, body, back = app::back)
     }
@@ -410,11 +416,7 @@ class FindScreen(app: MainActivity) : Screen(app) {
             val list = planner.find(query, MOST)
             if (query.isNotBlank() && list.isEmpty()) results.add(note("No session has these words."))
             for (f in list) {
-                val tone = Colors.of(f.goal, state.goals)
-                val day = f.date?.let { if (it == today) "Today" else "${Words.day(it.dayOfWeek)} ${Words.dateYear(it, today)}" } ?: "No date"
-                results.add(row(dot(tone.dot), column(text("${f.goal.spec.name} ${f.number}", 16f, Weight.BOLD), if (f.title.isEmpty()) null else text(f.title, 14.5f), f.note?.let { note("Note: $it") }, gap = 2).grow(),
-                    text(if (f.done) "Done, $day" else day, 14.5f, Weight.SEMI).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(dp(84), WRAP_CONTENT) }).pad(0, 10)
-                    .tap("${f.goal.spec.name} ${f.number}, ${if (f.done) "done" else day}") { app.hideKeyboard(); f.session?.let { Sheets.session(app, it) } ?: app.show(GoalScreen(app, f.goal.id)) }, 2)
+                results.add(Sheets.run { found(app, f, true) }, 2)
                 results.add(line())
             }
             if (list.size == MOST) results.add(note("These are the first $MOST. Type one more word to see fewer."), 10)
@@ -435,11 +437,12 @@ class PlansScreen(app: MainActivity) : Screen(app) {
             for (p in state.plans) {
                 val from = when (p.source) { SourceKind.GITHUB -> "GitHub"; SourceKind.FILE -> "Uploaded file"; SourceKind.PASTED -> "Pasted text"; SourceKind.BY_HAND -> "Made in the app" }
                 val goals = state.goals.filter { it.planId == p.id && !it.gone }.joinToString(", ") { it.spec.name }
-                add(column(text(p.name, 17f, Weight.BOLD), note("$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
+                add(column(text(p.name, 17f, Weight.BOLD), note(if (p.source == SourceKind.BY_HAND) from else "$from, read ${if (p.readOn == today) "today" else "on ${Words.date(p.readOn)}"}"), note(goals),
                     Flow(app, 8, 8).apply { listOf(
                         if (p.source == SourceKind.GITHUB) pill(if (busy == p.id) "Reading…" else "Refresh", Colors.ACCENT) { refresh(p.id, p.name, p.url!!) }
+                        else if (p.source == SourceKind.BY_HAND) pill("Add a goal", Colors.ACCENT) { app.show(GoalForm(app)) }
                         else pill("Upload a new version", Colors.ACCENT) { app.pickPlan(p.id) },
-                        if (p.source == SourceKind.GITHUB) null else pill("Get the prompt to change it", Colors.CARD) { Sheets.assistant(app, true, first = true) },
+                        if (p.source == SourceKind.GITHUB || p.source == SourceKind.BY_HAND) null else pill("Get the prompt to change it", Colors.CARD) { Sheets.assistant(app, true, first = true) },
                         pill("Remove", Colors.CARD) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).filterNotNull().forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
             }
             add(main("Add a plan") { app.show(StartScreen(app)) }, 14)

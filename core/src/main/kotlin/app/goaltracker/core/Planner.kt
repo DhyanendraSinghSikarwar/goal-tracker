@@ -317,11 +317,18 @@ class Planner(val state: AppState, val today: LocalDate) {
     fun find(query: String, max: Int = 60): List<Found> {
         val words = query.lowercase().split(' ', ',').filter { it.isNotBlank() }
         if (words.isEmpty()) return emptyList()
+        return found(state.goals.filter { !it.gone && !it.isHabit }, words).sortedWith(compareBy({ it.done }, { it.date == null }, { if (it.done) -(it.date?.toEpochDay() ?: 0) else it.date?.toEpochDay() ?: 0 })).take(max)
+    }
+
+    /** Every session of a goal, in its order. */
+    fun allOf(goal: Goal): List<Found> = found(listOf(goal), emptyList())
+
+    private fun found(goals: List<Goal>, words: List<String>): List<Found> {
         val placed = HashMap<Pair<Int, Int>, Session>()
         for (l in days.values) for (s in l) if (s.status == null) for (n in s.numbers) placed.putIfAbsent(s.goal.id to n, s)
         val marks = state.marks.values.filter { it.status == Status.DONE }.flatMap { m -> m.classes.map { (m.goalId to it.number) to m } }.toMap()
         val out = mutableListOf<Found>()
-        for (g in state.goals.filter { !it.gone && !it.isHabit }) for (n in 1..g.total) {
+        for (g in goals) for (n in 1..g.total) {
             val title = g.title(n) ?: ""
             val note = state.note(g.id, n)?.text
             val all = "${g.spec.name} $n $title ${note ?: ""}".lowercase()
@@ -330,7 +337,7 @@ class Planner(val state: AppState, val today: LocalDate) {
             val m = marks[g.id to n]
             out += Found(g, n, title, s?.date ?: m?.date, n in done.getValue(g.id), s, note)
         }
-        return out.sortedWith(compareBy({ it.done }, { it.date == null }, { if (it.done) -(it.date?.toEpochDay() ?: 0) else it.date?.toEpochDay() ?: 0 })).take(max)
+        return out
     }
 
     // ---- advice ----

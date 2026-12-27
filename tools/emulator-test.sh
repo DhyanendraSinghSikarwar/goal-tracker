@@ -49,7 +49,10 @@ no_name() { sleep 1; if screen | grep 'text="Skip"' > /dev/null; then shot name;
 # From the notification to the new version, as a person would do it.
 update_itself() { # the name of the new version
   for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep -F "Version $1 is out" >/dev/null && { echo "The new version was announced."; break; }; [ "$i" = 15 ] && { echo "No word of the new version."; adb logcat -d > "$OUT/log.txt"; exit 1; }; sleep 2; done
-  adb shell cmd statusbar expand-notifications; sleep 2; shot 9-announced; tap "Version $1 is out"; wait_for "App updates"; wait_for "is ready"; shot 9-update
+  adb shell cmd statusbar expand-notifications; sleep 2; shot 9-announced; tap "Version $1 is out"; sleep 3
+  # Next to another notification of the app, the first tap only opens the group.
+  if ! screen | grep "App updates" > /dev/null; then adb shell cmd statusbar expand-notifications; sleep 2; tap "Version $1 is out"; fi
+  wait_for "App updates"; wait_for "is ready"; shot 9-update
   tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
   any "Allow from this source" "Allow app installs"; sleep 2
   # Newer Android closes the app when this setting changes. The offer is still there after that.
@@ -76,6 +79,10 @@ fi
 adb install -r "$FIRST"
 if [[ "$NEXT" == live:* ]]; then adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS; fi # as on a phone where the app is in use
 adb logcat -c || true # Android 8 sometimes refuses
+# The test plans sessions within the next hour, and those must not run into the night. So it is morning here.
+AHEAD=$(( 10 - 10#$(date -u +%H) )); [ $AHEAD -lt -12 ] && AHEAD=$(( AHEAD + 24 ))
+adb shell service call alarm 3 s16 "Etc/GMT$(printf '%+d' $(( -AHEAD )))" > /dev/null || true; sleep 2
+echo "The emulator's time: $(adb shell date)"
 # Drawing starts in 5 minutes with an alert 3 minutes before, so that is due in about 2. It is over 10 minutes from now.
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
 START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 300 ))" +%H:%M)

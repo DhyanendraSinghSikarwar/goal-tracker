@@ -195,6 +195,41 @@ object Sheets {
             main("Save") { val n = box.text.toString().trim(); if (n.isEmpty()) app.toast("Type your name first.") else { YouScreen.nameAsked(app); app.change("Hi $n") { it.copy(profile = it.profile.copy(name = n)) } } }.top(12), second("Cancel") { app.closeSheet() }, gap = 8)
     }
 
+    /** A session in a list: its name, topic, note and day. A tap opens it. */
+    fun Ui.found(app: MainActivity, f: Planner.Found, named: Boolean): View {
+        val today = app.today()
+        val name = "${f.goal.spec.name} ${f.number}"
+        val day = f.date?.let { if (it == today) "Today" else "${Words.day(it.dayOfWeek)} ${Words.dateYear(it, today)}" } ?: if (f.done) "" else "No date"
+        val said = if (f.done && named) listOf("Done", day).filter { it.isNotEmpty() }.joinToString(", ") else day
+        val top = if (named) name else f.title.ifEmpty { "Session ${f.number}" }
+        return row(if (named) dot(Colors.of(f.goal, app.state.goals).dot) else if (f.title.isEmpty()) null else text("${f.number}", 15f, Weight.SEMI, Colors.MUTED).apply { layoutParams = LinearLayout.LayoutParams(dp(34), WRAP_CONTENT) },
+            column(text(top, 16f, Weight.BOLD), if (named && f.title.isNotEmpty()) text(f.title, 14.5f) else null, f.note?.let { note("Note: $it") }, gap = 2).grow(),
+            text(said, 14.5f, Weight.SEMI).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(dp(84), WRAP_CONTENT) }).pad(0, 10)
+            .tap("$name, ${if (f.done) "done" else day}") {
+                app.hideKeyboard()
+                val s = f.session ?: f.date?.let { d -> app.planner.sessionsOn(d).firstOrNull { it.goal.id == f.goal.id && f.number in it.numbers } }
+                if (s != null) session(app, s) else if (named) app.show(GoalScreen(app, f.goal.id))
+            }
+    }
+
+    // ---- goals made in the app ----
+
+    fun rename(app: MainActivity, g: Goal) = open(app) {
+        val box = field("Name", g.spec.name)
+        column(title("Name"), box.top(12), main("Save") {
+            val n = box.text.toString().trim(); val after = Actions.editOwn(app.state, g.id, app.today()) { it.copy(name = n) }
+            if (n.isEmpty()) app.toast("Give it a name first.") else if (after == null) app.toast("You already have a goal with this name.") else app.change("Name changed") { after }
+        }.top(12), second("Cancel") { app.closeSheet() }, gap = 8)
+    }
+
+    fun topics(app: MainActivity, g: Goal) = open(app) {
+        val box = field("One on each line", g.spec.titles.joinToString("\n"), 8)
+        column(title("Topics"), text("One on each line, in the order you want to do them."), box.top(12), main("Save") {
+            val l = box.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            Actions.editOwn(app.state, g.id, app.today()) { it.copy(titles = l, total = maxOf(it.total ?: 0, l.size)) }?.let { after -> app.change("Topics saved") { after } }
+        }.top(12), second("Cancel") { app.closeSheet() }, gap = 8)
+    }
+
     /** The look stays, because it isn't progress. The undo bar can still bring everything back. */
     fun deleteAll(app: MainActivity) = open(app) {
         column(title("Delete everything?"), text("All plans, marks and notes go, and your name, hours and settings too. Backup files you saved stay where they are."),
