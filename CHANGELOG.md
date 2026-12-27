@@ -2,6 +2,11 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.10 (28 Dec 2026)
+- A month view under "Week". Tap a day to open it
+- Small things to do, with a box to tick. What isn't done moves to the next day
+- The plan of the day as a morning alert. Turn it on under "You"
+
 ## 1.4.9 (28 Dec 2026)
 - Add a goal in the app, without a file, and change its name and topics later
 - See all sessions of a goal: what is done, and the day of each one still to do

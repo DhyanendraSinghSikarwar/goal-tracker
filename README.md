@@ -3,6 +3,7 @@
 An Android app that turns a plan file into a day with set times. It alerts you before each session, and shows how far a goal's finish date moves when sessions are missed or added.
 
 - **Your plan:** a public GitHub link, an uploaded `.md` file, or pasted text. The app reads a GitHub plan again when you tap, and shows what changed before it uses it. A new version of a plan keeps your progress and brings its new hours.
+- **Or no file at all:** type a goal in the app, with its days, time and topics.
 - **Your day:** sleep, office, travel, sessions, habits and free time, on one screen.
 - **Where to practise:** a plan can name a page, a file or a book for each session. A tap opens it, from the day, the session or the alert.
 - **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
@@ -10,6 +11,10 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Notes:** write where you stopped. The app shows it the next time.
 - **Your week:** hours done and planned for each goal, and the goal that is behind most.
 - **Find:** any session by a word in its name or note.
+- **Month:** a dot for each session, and the goals that finish in it. A tap opens a day.
+- **To do:** small things to tick, which move to the next day until they are done.
+- **Morning alert:** the plan of the day, when you want it.
+- **Help:** a short guide for the first time, and answers under "You".
 - **Home screen:** a widget with the session that is on or comes next.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.

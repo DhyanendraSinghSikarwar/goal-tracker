@@ -21,6 +21,7 @@ import app.goaltracker.core.Session
 import app.goaltracker.core.Shift
 import app.goaltracker.core.Source
 import app.goaltracker.core.Status
+import app.goaltracker.core.Todo
 import app.goaltracker.core.Words
 import java.time.LocalDate
 
@@ -399,6 +400,7 @@ object Sheets {
         column(title("What came up?"),
             big(Icon.PLUS, "A course got more classes", "They come at its end, and its finish date moves", Colors.PALE, Colors.INK) { extraClasses(app, null) }.top(14),
             big(Icon.TODAY, "Something at a certain time", "The day makes room for it", Colors.PALE, Colors.INK) { event(app, null, day) }.top(10),
+            big(Icon.YES, "Something small to do", "It has no time, and stays on the list until it is done", Colors.PALE, Colors.INK) { todo(app, null, day) }.top(10),
             big(Icon.NO, "No study on ${if (day == app.today()) "this day" else "${Words.day(day.dayOfWeek)} ${Words.date(day)}"}", "Make it a day off", Colors.PALE, Colors.INK) { dayOff(app, day) }.top(10),
             second("Cancel") { app.closeSheet() }.top(12))
     }
@@ -416,6 +418,19 @@ object Sheets {
             c.add(main("Save") { app.change(if (n == 0) null else "${g.spec.name} has ${Words.count(kotlin.math.abs(n), if (n > 0) "more session" else "fewer session")}") { Actions.addSessions(it, g.id, n) } }, 14)
             c.add(second("Cancel") { app.closeSheet() }, 8)
             c
+        }
+        draw()
+    }
+
+    fun todo(app: MainActivity, old: Todo?, on: LocalDate = app.today()) {
+        var text = old?.text ?: ""
+        var date = maxOf(old?.date ?: on, app.today())
+        fun draw(): Unit = open(app) {
+            val box = field("For example, call the dentist", text) { text = it }
+            column(title(if (old == null) "Something to do" else "Change it"), box.top(12),
+                setting("Day", if (date == app.today()) "Today" else Words.dateLong(date)) { pickDate(date, app.today()) { date = it; draw() } }.top(10),
+                main("Save") { if (text.isBlank()) app.toast("Type what it is first.") else app.change(if (old == null) "Added" else "Changed") { if (old == null) Actions.addTodo(it, text, date) else Actions.editTodo(it, old.id, text, date) } }.top(14),
+                if (old != null) second("Remove it") { app.change("Removed") { Actions.removeTodo(it, old.id) } } else null, second("Cancel") { app.closeSheet() }, gap = 8)
         }
         draw()
     }

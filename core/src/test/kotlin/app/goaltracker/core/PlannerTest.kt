@@ -520,6 +520,26 @@ class PlannerTest {
         assertEquals(fresh.plans, Actions.removeOwn(e, e.g("Walk").id).plans)
     }
 
+    @Test fun `small things to do stay on the list until they are done`() {
+        val a = Actions.addTodo(Actions.addTodo(fresh, " Call the dentist ", sun3), "Post a letter", d(1, 5))
+        assertEquals(listOf("Call the dentist"), a.todosOn(sun3, sun3).map { it.text }); assertEquals(1, a.todosOn(d(1, 5), sun3).size)
+        // Two days later both wait. The past shows only what was done then.
+        assertEquals(2, a.todosOn(d(1, 6), d(1, 6)).size); assertTrue(a.todosOn(d(1, 5), d(1, 6)).isEmpty()); assertTrue(a.todosOn(d(1, 7), d(1, 6)).isEmpty())
+        val b = Actions.tickTodo(a, a.todos.first().id, d(1, 6)); assertEquals(listOf("Post a letter", "Call the dentist"), b.todosOn(d(1, 6), d(1, 6)).map { it.text })
+        assertEquals(listOf("Post a letter"), b.todosOn(d(1, 7), d(1, 7)).map { it.text }); assertEquals(1, b.todosOn(d(1, 6), d(1, 7)).size)
+        assertEquals(b, StateJson.read(StateJson.write(b))); assertEquals(a, Actions.tickTodo(b, a.todos.first().id, d(1, 7)))
+        assertEquals("Post it", Actions.editTodo(b, b.todos.last().id, "Post it", d(1, 9)).todosOn(d(1, 9), d(1, 7)).single().text)
+        assertEquals(fresh.todos, a.todos.fold(b) { s, t -> Actions.removeTodo(s, t.id) }.todos)
+    }
+
+    @Test fun `the plan of the day comes in the morning when it is wanted`() {
+        assertTrue(Alerts.upcoming(Planner(fresh, sun3), sun3.atTime(5, 0)).none { it.kind == Alert.Kind.DAY })
+        val s = Actions.addTodo(fresh.copy(settings = fresh.settings.copy(morning = 390)), "Call the dentist", d(1, 4)); assertEquals(s, StateJson.read(StateJson.write(s)))
+        val a = Alerts.upcoming(Planner(s, sun3), sun3.atTime(23, 0)).first { it.kind == Alert.Kind.DAY }
+        assertEquals(d(1, 4).atTime(6, 30), a.time); val n = Planner(s, sun3).sessionsOn(d(1, 4)).size
+        assertEquals("Today: $n sessions and 1 thing to do", a.title); assertTrue(a.text.startsWith("7 AM Practice 1\n") && a.text.endsWith("\nCall the dentist"))
+    }
+
     // ---- into the next session, and several classes in one ----
 
     private fun Planner.open(name: String, on: LocalDate) = sessionsOn(on).single { it.goal.spec.name == name && it.status == null }

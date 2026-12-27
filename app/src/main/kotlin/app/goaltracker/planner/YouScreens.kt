@@ -74,6 +74,8 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(heading("Alerts"), 24)
             add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
             add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
+            add(toggle("Plan of the day in the morning", s.morning != null) { on -> set { it.copy(morning = if (on) it.sleep.to else null) }; app.refresh() }, 8)
+            s.morning?.let { m -> add(setting("It comes at", Words.time(m)) { pickTime(m) { t -> set { it.copy(morning = t) } } }, 8) }
             add(setting("Quiet hours", s.quiet?.let { "${Words.time(it.from)} to ${Words.time(it.to)}" } ?: "Off") { Sheets.quiet(app) }, 8)
             add(setting("Sound and vibration", "In your phone’s settings") { app.openSounds() }, 8)
             if (Updater.available(app)) add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 8)

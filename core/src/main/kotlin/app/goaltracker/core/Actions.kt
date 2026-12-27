@@ -333,6 +333,17 @@ object Actions {
 
     fun removeEvent(state: AppState, id: Int): AppState = state.copy(events = state.events.filter { it.id != id })
 
+    // ---- small things to do once ----
+
+    fun addTodo(state: AppState, text: String, date: LocalDate): AppState = state.copy(todos = state.todos + Todo(state.nextId, text.trim(), date), nextId = state.nextId + 1)
+
+    fun editTodo(state: AppState, id: Int, text: String, date: LocalDate): AppState = state.copy(todos = state.todos.map { if (it.id == id) it.copy(text = text.trim(), date = date) else it })
+
+    /** Ticks it, or takes the tick off. */
+    fun tickTodo(state: AppState, id: Int, today: LocalDate): AppState = state.copy(todos = state.todos.map { if (it.id == id) it.copy(done = if (it.done == null) today else null) else it })
+
+    fun removeTodo(state: AppState, id: Int): AppState = state.copy(todos = state.todos.filter { it.id != id })
+
     fun dayOff(state: AppState, date: LocalDate, off: Boolean): AppState =
         state.copy(settings = state.settings.copy(daysOff = if (off) state.settings.daysOff + date else state.settings.daysOff - date))
 

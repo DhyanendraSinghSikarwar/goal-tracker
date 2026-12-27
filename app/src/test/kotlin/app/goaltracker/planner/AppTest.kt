@@ -230,6 +230,33 @@ class AppTest {
         tap("Remove this goal"); tap("Remove"); assertEquals(1, app.state.goals.size); tap("Undo"); assertEquals(2, app.state.goals.size)
     }
 
+    @Test fun `the month opens any day`() {
+        Store.set(context, used()); launch(); tap("Week"); val here = texts().size; tap("Month"); shot("106-month"); assertTrue(here > 0)
+        expect(Words.month(today)); val g = app.planner.forecast(app.state.g("Garden project")); val end = g.onSchedule!!
+        var m = today.withDayOfMonth(1); while (m.plusMonths(1) <= end) { tap("Next month"); m = m.plusMonths(1) }
+        expect(Words.month(end)); expect("Finishes this month"); expect("Garden project"); shot("107-month-end")
+        val n = app.planner.sessionsOn(end).size; tap("${Words.dateLong(end)}, $n session${if (n == 1) "" else "s"}"); expect(Words.dateLong(end))
+        app.show(MonthScreen(app, end.withDayOfMonth(1))); idle()
+        fun week() = all().last { it is TextView && it.text.toString() == "Week" && it.parent.let { p -> p is ViewGroup && (0 until p.childCount).any { i -> (p.getChildAt(i) as? TextView)?.text?.toString() == "Month" } } }
+        week().performClick(); idle(); expect("Month")
+    }
+
+    @Test fun `small things to do can be ticked, changed and moved`() {
+        Store.set(context, stateWith()); launch(); tap("Add something to do"); tap("Save"); expect("Something to do"); fields().single().setText("Call the dentist"); shot("108-todo-sheet"); tap("Save"); expect("Call the dentist")
+        tap("Something came up"); tap("Something small to do. It has no time, and stays on the list until it is done"); fields().single().setText("Post the letter to the garden club before the office closes"); tap("Save"); shot("109-todos")
+        tap("Done: Call the dentist"); assertEquals(today, app.state.todos.first().done); shot("110-todo-done"); tap("Not done yet: Call the dentist"); assertEquals(null, app.state.todos.first().done)
+        tap("Change Call the dentist"); fields().single().setText("Call the doctor"); tap("Save"); expect("Call the doctor"); tap("Change Call the doctor"); tap("Remove it"); assertEquals(1, app.state.todos.size)
+        tap("Week"); expect("To do: Post the letter")
+    }
+
+    @Test fun `the plan of the day can be turned on`() {
+        Store.set(context, stateWith()); launch(); tap("You"); expect("Plan of the day in the morning"); assertEquals(null, app.state.settings.morning)
+        tap("Plan of the day in the morning, Off"); expect("It comes at"); assertEquals(app.state.settings.sleep.to, app.state.settings.morning); shot("111-morning")
+        Alarms.show(context, Intent().putExtra("key", "day|$today").putExtra("kind", "DAY").putExtra("title", "Today: 2 sessions").putExtra("text", "7 AM Math"))
+        val n = shadowOf(context.getSystemService(android.app.NotificationManager::class.java)).allNotifications.last(); assertEquals("Today: 2 sessions", n.extras.getString(android.app.Notification.EXTRA_TITLE))
+        tap("Plan of the day in the morning, On"); assertEquals(null, app.state.settings.morning)
+    }
+
     @Test fun `all sessions of a goal`() {
         Store.set(context, used()); launch(); app.show(GoalScreen(app, app.state.g("Math practice").id)); idle()
         val done = app.state.doneNumbers(app.state.g("Math practice")).size; tap("All sessions, $done done"); expect("To do, ${60 - done}"); expect("Session ${done + 1}"); shot("104-sessions")
@@ -831,5 +858,14 @@ class AppTest {
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-goal")
         app.show(HoursScreen(app, false)); idle(); shot("small-hours"); app.show(ReviewScreen(app)); idle(); shot("small-review")
         app.reset(PlansScreen(app)); idle(); shot("small-plans"); app.reset(YouScreen(app)); idle(); shot("small-you"); app.show(ProfileScreen(app)); idle(); shot("small-profile"); app.reset(TodayScreen(app)); idle(); Sheets.session(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); shot("small-session"); tap("Swap with another session"); shot("small-swap"); app.closeSheet(); Sheets.session(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); tap("More"); shot("small-more"); app.closeSheet(); idle(); app.reset(PlansScreen(app)); idle(); Sheets.extraClasses(app, null); idle(); shot("small-extra")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun `the newer screens fit on small phones too`() {
+        Store.set(context, Actions.addTodo(used(), "Post the letter to the garden club before the office closes", today)); launch(); shot("small-todo")
+        app.show(GoalForm(app)); idle(); shot("small-form"); app.show(SessionsScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-sessions"); tap(texts().last { it.startsWith("Done, ") }); shot("small-sessions-done")
+        app.reset(MonthScreen(app, today.withDayOfMonth(1))); idle(); shot("small-month")
+        app.show(HelpScreen(app)); idle(); for (q in listOf("I can’t do a session today", "An alert didn’t come", "How do I move to a new phone?")) { tap(q); shot("small-help") }
+        app.show(GuideScreen(app, again = true)); idle(); shot("small-guide-1"); tap("Next"); shot("small-guide-2"); tap("Next"); shot("small-guide-3"); app.reset(TodayScreen(app)); idle(); Sheets.todo(app, null); idle(); shot("small-todo-sheet")
+        app.reset(StartScreen(app)); idle(); shot("small-start"); app.reset(YouScreen(app)); idle(); Sheets.deleteAll(app); idle(); shot("small-delete")
     }
 }

@@ -142,6 +142,9 @@ adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
 for t in Week Goals Plans You; do tap "$t"; shot "7-$t"; done
+tap "Week"; tap "Month"; wait_for "Tap a day to open it"; shot 7-Month
+tap "Today"; for _ in 1 2 3 4; do screen | grep "Add something to do" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
+tap "Add something to do"; tap "For example, call the dentist"; adb shell input text "Letter"; sleep 1; tap "Save"; wait_for "Letter"; shot 7-todo
 # A real read from GitHub: a well-known public repo with one Markdown file that isn't a plan.
 LINK=github.com/octocat/Spoon-Knife
 # Some of GitHub's test machines point api.github.com at themselves, and the emulator takes that over. No app on

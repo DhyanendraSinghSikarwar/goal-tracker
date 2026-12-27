@@ -31,18 +31,36 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val body = column().apply {
             if (date == today) notices()?.let { add(it) }
             add(shares(sessions), if (childCount == 0) 0 else 14)
+            todos()?.let { add(it, 14) }
             timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
             val lost = sessions.filter { it.at == null && it.status == null }
             for (s in lost) add(row(dot(Colors.of(s.goal, state.goals).dot), column(text("${s.goal.spec.name} doesn’t fit today", 16f, Weight.BOLD), note(s.shiftedFor?.let { "$it takes its time, and nothing else is free. It moves to the end." } ?: "No free time is left. It moves to the end."), gap = 2).grow())
                 .box(Colors.ROSE, 14).pad(14, 12).tap { Sheets.session(app, s) }, 8)
             if (sessions.isEmpty()) add(note(if (date in state.settings.daysOff) "A day off. Nothing is planned." else "No sessions on this day."), 12)
             add(second("Something came up") { Sheets.cameUp(app, date) }, 16)
+            add(second("Add something to do") { Sheets.todo(app, null, date) }, 8)
         }
         val moves = row(arrow(Icon.BACK, "Day before") { go(-1) }, arrow(Icon.NEXT, "Next day") { go(1) }, gap = 0)
         moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
         val label = when (date) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; today.minusDays(1) -> "Yesterday"; else -> Words.dayLong(date.dayOfWeek) }
         val name = state.profile.name
         frame(label, if (date == today && name.isNotEmpty()) "Hi $name, it’s ${Words.dateLong(date)}" else Words.dateLong(date), body, corner = moves)
+    }
+
+    /** Small things without a time. A tap on the box ticks one, a tap on its words changes it. */
+    private fun todos(): View? = ui.run {
+        val list = state.todosOn(date, today)
+        if (list.isEmpty()) return@run null
+        column(heading("To do"), *list.map { t ->
+            val done = t.done != null
+            val box = FrameLayout(context).apply {
+                background = shape(if (done) Colors.INK else Colors.CARD, 8, Colors.INK)
+                if (done) addView(icon(Icon.YES, Colors.ON_INK, 16, 3f), FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            }
+            val tick = FrameLayout(context).apply { addView(box, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); isSelected = done }
+                .tap(if (done) "Not done yet: ${t.text}" else "Done: ${t.text}") { app.change(if (done) null else "Done: ${t.text}") { Actions.tickTodo(it, t.id, today) } }
+            row(tick, text(if (done) strike(t.text) else t.text, 16f, color = if (done) Colors.MUTED else Colors.INK).pad(4, 12).tap("Change ${t.text}") { Sheets.todo(app, t) }.grow(), gap = 0)
+        }.toTypedArray())
     }
 
     private fun go(days: Long) { date = date.plusDays(days); followsToday = date == today; app.refresh(true) }
@@ -208,10 +226,12 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
     override fun build(): View = ui.run {
         val end = monday.plusDays(6)
         val body = column().apply {
+            add(MonthScreen.choice(app, false, monday))
             for (n in 0L..6L) {
                 val d = monday.plusDays(n)
                 val chips = Flow(app, 6, 6)
                 for (e in state.events.filter { it.date == d }) chips.addView(chip("${e.name} ${Words.time(e.from)}", Colors.FIXED, Colors.INK, null))
+                for (t in state.todosOn(d, today).filter { it.done == null }) chips.addView(chip("To do: ${t.text}", Colors.CARD, Colors.INK, Colors.LINE).apply { tap("To do: ${t.text}, ${Words.dateLong(d)}") { Sheets.todo(app, t) } })
                 for (s in planner.sessionsOn(d)) {
                     val tone = Colors.of(s.goal, state.goals)
                     val time = s.at?.let { " ${Words.time(it)}" } ?: ""
@@ -244,6 +264,58 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
 
     private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
         FrameLayout(context).apply { addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }.tap(label, action)
+    }
+}
+
+/** A month at a glance: a dot for each session. A tap opens the day. */
+class MonthScreen(app: MainActivity, private var first: LocalDate) : Screen(app) {
+    override val tab = Icon.WEEK
+
+    override fun build(): View = ui.run {
+        val start = state.settings.weekOf(first)
+        val next = first.plusMonths(1)
+        val body = column().apply {
+            add(choice(app, true, if (today >= first && today < next) today else first))
+            add(LinearLayout(context).apply { for (n in 0L..6L) addView(text(Words.day(start.plusDays(n).dayOfWeek), 13f, Weight.SEMI, Colors.MUTED, center = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }, 14)
+            var d = start
+            while (d < next) {
+                add(LinearLayout(context).apply { repeat(7) { addView(cell(d), LinearLayout.LayoutParams(0, dp(62), 1f)); d = d.plusDays(1) } }, 4)
+            }
+            val ends = state.goals.filter { it.active && !it.isHabit }.map(planner::forecast).filter { f -> !f.finished && f.onSchedule?.let { it >= first && it < next } == true }.sortedBy { it.onSchedule }
+            val events = state.events.filter { it.date >= first && it.date < next }.sortedBy { it.date }
+            if (ends.isNotEmpty()) { add(heading("Finishes this month"), 18); for (f in ends) add(line(f.goal.spec.name, f.onSchedule!!, Colors.of(f.goal, state.goals).dot), 8) }
+            if (events.isNotEmpty()) { add(heading("Also in this month"), 18); for (e in events) add(line(e.name, e.date, Colors.FIXED_DOT), 8) }
+        }
+        val moves = row(arrow(Icon.BACK, "Month before") { first = first.minusMonths(1); app.refresh(true) }, arrow(Icon.NEXT, "Next month") { first = first.plusMonths(1); app.refresh(true) }, gap = 0)
+        moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        frame("${Words.month(first)} ${first.year}", "Tap a day to open it", body, corner = moves)
+    }
+
+    private fun line(name: String, on: LocalDate, color: Int) = ui.run {
+        row(dot(color), text(name, 16f, Weight.BOLD).grow(), text(Words.date(on), 16f).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }).pad(0, 6)
+            .tap("$name, ${Words.date(on)}") { app.reset(TodayScreen(app, on)) }
+    }
+
+    private fun cell(d: LocalDate): View = ui.run {
+        if (d.month != first.month) return@run View(context)
+        val sessions = planner.sessionsOn(d).filter { it.at != null || it.status != null }
+        val now = d == today
+        column(text("${d.dayOfMonth}", 15f, if (now) Weight.HEAVY else Weight.SEMI, center = true)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; if (now) box(Colors.CREAM, 12, Colors.ACCENT); pad(0, 5)
+            // What was missed is grey. A very full day shows its first eight.
+            for (l in sessions.take(8).chunked(4)) add(row(*l.map { dot(if (it.status == Status.MISSED) Colors.LINE else Colors.of(it.goal, state.goals).dot, 7) }.toTypedArray(), gap = 3).apply { gravity = Gravity.CENTER }, 4)
+        }.tap("${Words.dateLong(d)}, ${if (sessions.isEmpty()) "nothing planned" else Words.count(sessions.size, "session")}") { app.reset(TodayScreen(app, d)) }
+    }
+
+    private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
+        FrameLayout(context).apply { addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }.tap(label, action)
+    }
+
+    companion object {
+        /** Goes between the week and the month around [day]. */
+        fun choice(app: MainActivity, month: Boolean, day: LocalDate): View = app.ui.choice(listOf(false to "Week", true to "Month"), month) { m ->
+            if (m != month) app.reset(if (m) MonthScreen(app, day.withDayOfMonth(1)) else WeekScreen(app, app.state.settings.weekOf(day)))
+        }
     }
 }
 

@@ -28,6 +28,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
   - `Updates.kt`: the list of published versions, and which one to offer
   - `Planner.week`, `behind` and `find`: the look back and the search
+  - `Todo`: small things without a time. `AppState.todosOn` moves what isn't done to today
   - `Alerts.kt`: which alerts are due and what they say
   - `StateJson.kt`: saving and loading. `GitHubLink.kt`: understanding links. `Words.kt`: dates and lengths as text
 - `app/`: the Android part. Screens are built in code from Android's own views, without AndroidX or any other library.
@@ -38,6 +39,8 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
   - `Focus.kt`: the timer. It lives in its own preferences, not in `AppState`, and an alarm ends it. While it runs, the question of the schedule waits
   - `NextWidget.kt`: the home screen widget. Its words come from `Glance.kt` in `core`. `res/layout` exists only for it
+  - `HelpScreens.kt`: the first guide, the help page, and `Trouble`, which keeps where the app last failed. It never holds words from a plan. When something works in a new way, change the answers here too
+  - `GoalForm.kt`: a goal without a file, and the list of all its sessions. Such goals share one plan with the source `BY_HAND`
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.

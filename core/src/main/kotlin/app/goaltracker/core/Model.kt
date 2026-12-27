@@ -57,6 +57,9 @@ data class FixedBlock(val name: String, val days: Set<DayOfWeek>, val from: Int,
 /** Something that came up on one date, such as a doctor's visit. Sessions make room for it. */
 data class Event(val id: Int, val name: String, val date: LocalDate, val from: Int, val to: Int)
 
+/** Something small to do once. It has no time, and it stays on the list of today until it is done. */
+data class Todo(val id: Int, val text: String, val date: LocalDate, val done: LocalDate? = null)
+
 data class Settings(
     val sleep: Range = Range(23 * 60, 6 * 60 + 30),
     val fixed: List<FixedBlock> = emptyList(),
@@ -70,6 +73,8 @@ data class Settings(
     val quiet: Range? = null,
     val weekStart: DayOfWeek = DayOfWeek.MONDAY,
     val clock24: Boolean = false,
+    /** When the plan of the day comes as an alert. Null when it doesn't. */
+    val morning: Int? = null,
 ) {
     fun quietAt(minute: Int): Boolean = quiet?.let { if (it.from <= it.to) minute in it.from until it.to else minute >= it.from || minute < it.to } == true
 
@@ -180,6 +185,7 @@ data class AppState(
     val events: List<Event> = emptyList(),
     val tests: List<ShortTest> = emptyList(),
     val notes: List<Note> = emptyList(),
+    val todos: List<Todo> = emptyList(),
     val settings: Settings = Settings(),
     val profile: Profile = Profile(),
     val look: Look = Look(),
@@ -187,6 +193,10 @@ data class AppState(
     val nextId: Int = 1,
 ) {
     fun note(goalId: Int, number: Int?): Note? = number?.let { n -> notes.firstOrNull { it.goalId == goalId && it.number == n } }
+
+    /** What is on the list of a day. What wasn't done before moves to [today]. What is done stays on the day it was done. */
+    fun todosOn(date: LocalDate, today: LocalDate): List<Todo> =
+        todos.filter { if (it.done != null) it.done == date else it.date == date && date >= today || date == today && it.date < today }.sortedBy { it.done != null }
 
     fun goal(id: Int): Goal? = goals.firstOrNull { it.id == id }
 
