@@ -107,8 +107,8 @@ if [[ "$NEXT" == live:* ]]; then
   # The published version before this one looks at the real list. It must hear of the new one, and install it.
   tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for this one"
   adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
-  adb shell am force-stop "$PKG"; open_app; sleep 5; adb shell input keyevent KEYCODE_HOME
-  adb shell cmd jobscheduler run -f "$PKG" 7 || true
+  # It looked when it was opened. Stopping it by force would take its notifications away, so it is only left.
+  adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7 || true
   update_itself "${NEXT#live:}"
   exit 0
 fi
