@@ -2,6 +2,21 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 13,
+   "name": "1.4.8",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.8.apk",
+   "size": 1009283,
+   "sha256": "8b713b6cc72eafa1234f3d61a544f1754a282d00f1deab193d503bc21356fef6",
+   "minSdk": 26,
+   "notes": [
+    "Help under \"You\": short answers, and a button that takes you to the right place",
+    "A short guide for new users",
+    "Delete everything and start again",
+    "If something fails, share the details. They hold nothing about your goals"
+   ]
+  },
+  {
    "code": 12,
    "name": "1.4.7",
    "date": "2026-12-28",
