@@ -35,6 +35,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
   - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
+  - `Focus.kt`: the timer. It lives in its own preferences, not in `AppState`, and an alarm ends it. While it runs, the question of the schedule waits
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
 - `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.
@@ -65,6 +66,8 @@ Release in small steps: one or two features each, named 1.4.0, 1.4.1, 1.4.2 and 
 1. Raise `code` by 1 and set `name` in `version.properties`, and add a part to `CHANGELOG.md`. The app shows those lines, so write them for the person who uses it.
 2. Push to `main`. `.github/workflows/release.yml` does the rest, each step only when the one before it passed: all tests and the emulator checks, the signed install file on the Releases page as `v<name>`, a try of that file on an emulator as an update from the release before, and last the branch `updates`.
 3. Phones read the branch `updates` once a day and when the app is opened, and show a notification: "Version x is out". Look at the run until the job `announce` is green. Before that, no phone knows about the version.
+
+Several versions can wait in line: push them one at a time, the lower one first. Each is checked at once and published when the ones before it have ended.
 
 When a check fails, fix it and push again. A push that doesn't change `version.properties` doesn't start a release, so start it with `gh api -X POST repos/<owner>/<repo>/actions/workflows/release.yml/dispatches -f ref=main`. Never write to the branch `updates` by hand, and never put a file there that hasn't passed.
 

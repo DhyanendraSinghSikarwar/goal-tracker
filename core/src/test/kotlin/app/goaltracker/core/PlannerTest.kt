@@ -446,6 +446,20 @@ class PlannerTest {
         assertFalse(alerts.first { it.title.startsWith("Spanish") }.text.contains("Where"))
     }
 
+    @Test fun `a note goes with its session`() {
+        val plan = FILE.replace("- Needed for: ready to apply", "- Needed for: ready to apply\n### Sessions\n1. Set up\n2. First model\n3. Report")
+        val a = AppState().use(plan, sun3)
+        val id = a.g("Project").id
+        val b = Actions.note(a, id, 2, sun3, " Stopped at the second step ")
+        assertEquals("Stopped at the second step", b.note(id, 2)?.text); assertNull(b.note(id, 1)); assertNull(b.note(id, null))
+        assertEquals(b, StateJson.read(StateJson.write(b)))
+        // The plan puts a session in front: the note follows the name.
+        val c = b.use(plan.replace("1. Set up", "1. Read first\n1. Set up"), sun3, replaces = b.plans.single().id)
+        assertEquals("Stopped at the second step", c.note(id, 3)?.text); assertNull(c.note(id, 2))
+        assertTrue(Actions.note(b, id, 2, sun3, "").notes.isEmpty())
+        assertTrue(Actions.removePlan(b, b.plans.single().id).notes.isEmpty())
+    }
+
     // ---- into the next session, and several classes in one ----
 
     private fun Planner.open(name: String, on: LocalDate) = sessionsOn(on).single { it.goal.spec.name == name && it.status == null }
