@@ -2,6 +2,18 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 16,
+   "name": "1.4.11",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.11.apk",
+   "size": 1028251,
+   "sha256": "330f889718383bae89f3113fd4f2377863f585fea0f06e7c22cad58f96152404",
+   "minSdk": 26,
+   "notes": [
+    "Going back to change your first goal no longer adds it twice"
+   ]
+  },
+  {
    "code": 15,
    "name": "1.4.10",
    "date": "2026-12-28",
