@@ -2,6 +2,10 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.5 (28 Dec 2026)
+- Timer: start a session, see the time left, and say at the end if you finished the topic
+- Notes: write where you stopped and see it the next time
+
 ## 1.4.4 (28 Dec 2026)
 - Made for Android 16, so phones have less reason to warn about the app
 - When a phone stops an update, the app says what happened

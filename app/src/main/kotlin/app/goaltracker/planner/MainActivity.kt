@@ -143,10 +143,14 @@ class MainActivity : Activity() {
         when {
             where == "review" -> show(ReviewScreen(this))
             where == "update" -> { Alarms.showUpdate(this, null); show(UpdateScreen(this)) }
-            where.startsWith("session:") -> { val slot = where.removePrefix("session:"); (-1L..1L).firstNotNullOfOrNull { n -> planner.sessionsOn(LocalDate.now().plusDays(n)).firstOrNull { it.slot == slot } }?.let { Sheets.session(this, it) } }
+            where.startsWith("session:") -> near(where.removePrefix("session:"))?.let { Sheets.session(this, it) }
+            where.startsWith("timer:") -> near(where.removePrefix("timer:"))?.let { if (it.status == null) { Focus.start(this, it); show(FocusScreen(this, it.slot)) } }
             where.startsWith("goal:") -> where.removePrefix("goal:").toIntOrNull()?.takeIf { state.goal(it) != null }?.let { show(GoalScreen(this, it)) }
         }
     }
+
+    /** The session with this place, from yesterday up to a week ahead. */
+    private fun near(slot: String) = (-1L..7L).firstNotNullOfOrNull { n -> planner.sessionsOn(planner.today.plusDays(n)).firstOrNull { it.slot == slot } }
 
     // ---- the look ----
 

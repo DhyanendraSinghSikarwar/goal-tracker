@@ -271,6 +271,51 @@ class AppTest {
         control.pause().stop().destroy(); launch(); assertFalse(sees("Keep your progress safe"))
     }
 
+    // ---- timer and notes ----
+
+    /** A plan with one session that is on now, or starts within the day when the test runs near midnight. */
+    private fun nowPlan(): String {
+        val n = minOf(1440 - 31, java.time.LocalTime.now().let { it.hour * 60 + it.minute })
+        return "## Goal: Coding\n- Length: 30 min\n- Days: daily\n- Time: %02d:%02d\n- Practise from: [The list](https://example.org/list)\n### Sessions\n1. Joins\n2. Window functions\n3. Joins again\n## My day\n- Sleep: ${if (n < 720) "10 PM to 10:01 PM" else "3 AM to 3:01 AM"}".format(n / 60, n % 60)
+    }
+
+    @Test fun `the timer runs, pauses, and asks at the end`() {
+        Store.set(context, stateWith(nowPlan())); launch()
+        val s = Planner(app.state, today).sessionsOn(today).single()
+        // The alert's Start button starts it at once.
+        control.newIntent(Intent(context, MainActivity::class.java).putExtra("open", "timer:${s.slot}")); idle()
+        expect("left"); expect("Joins"); expect("The list"); assertTrue(texts().any { Regex("(30:00|29:5\\d)").matches(it) }); shot("A0-timer")
+        val note = shown().single { it.extras.getString("android.title") == "Coding 1" }; assertTrue(note.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+        fun ends() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.filter { shadowOf(it.operation).savedIntent.action == "timer" }
+        assertEquals(1, ends().size)
+        tap("Pause"); expect("paused"); shot("61-timer-paused"); assertTrue(ends().isEmpty()); assertTrue(Focus.current(context)!!.paused)
+        tap("5 min more"); assertTrue(Focus.current(context)!!.left(0) in 34 * 60_000L..35 * 60_000L); tap("Go on"); assertEquals(1, ends().size)
+        // It goes on when the app is closed, and Today shows it.
+        control.pause().stop().destroy(); launch(); expect("The timer runs"); shot("62-timer-today")
+        // The question of the schedule waits for the timer. At its end the app asks.
+        AlertReceiver().onReceive(context, alert("ask|${s.slot}", "ASK", s.slot)); assertFalse(shown().any { it.actions?.size == 3 })
+        context.getSharedPreferences("focus", 0).edit().putLong("end", System.currentTimeMillis() - 5).commit()
+        AlertReceiver().onReceive(context, Intent(context, AlertReceiver::class.java).setAction("timer"))
+        assertEquals(null, Focus.current(context)); assertEquals("Did you finish this topic?", shown().single().extras.getString("android.title"))
+        // Done before the end.
+        app.refresh(); idle(); Focus.start(context, s); app.show(FocusScreen(app, s.slot)); idle(); Store.update(context) { it.copy(look = Look(Theme.DARK)) }; app.refresh(); idle(); shot("A1-timer-dark"); tap("I’m done"); expect("Did you finish this topic?"); tapAny("Yes, completed")
+        assertEquals(Status.DONE, app.state.marks[s.slot]!!.status); assertEquals(null, Focus.current(context))
+    }
+
+    @Test fun `where you stopped comes back the next time`() {
+        Store.set(context, stateWith(nowPlan())); launch()
+        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); expect("Add a note"); shot("63-session")
+        rare("ontinue next time."); tapPart("ontinue next time.")
+        expect("Where did you stop?"); all().filterIsInstance<EditText>().single().setText("Left joins are done"); shot("64-note"); tap("Save")
+        assertEquals("Left joins are done", app.state.notes.single().text)
+        app.show(TodayScreen(app, today.plusDays(1))); idle(); expect("Note: Left joins are done"); shot("65-note-next")
+        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); tap("Change the note: Left joins are done")
+        all().filterIsInstance<EditText>().single().setText(""); tap("Save"); assertTrue(app.state.notes.isEmpty())
+        // No note is fine too.
+        Store.set(context, stateWith(nowPlan())); app.reset(TodayScreen(app)); idle()
+        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); rare("ontinue next time."); tapPart("ontinue next time."); tap("No note"); assertFalse(app.sheetOpen)
+    }
+
     // ---- profile and settings ----
 
     @Test fun `it asks for a name once and greets with it`() {

@@ -74,7 +74,7 @@ object Sheets {
     private const val FEW = 4
 
     /** One session: did it get done, and what to do when the plan changes. The rare choices are behind More. */
-    fun session(app: MainActivity, s: Session, all: Boolean = false) {
+    fun session(app: MainActivity, s: Session, all: Boolean = false, ended: Boolean = false) {
         val today = app.today()
         if (s.status != null) return marked(app, s)
         open(app) {
@@ -82,11 +82,13 @@ object Sheets {
             val g = s.goal
             val time = s.at?.let { "${Words.time(it)} to ${Words.time(it + s.length)}" } ?: "no time free"
             // The question comes when the time is over. Before that, the session is what this is about.
-            val over = s.date < today || s.date == today && s.end?.let { it <= app.nowMinutes() } == true
+            val over = ended || s.date < today || s.date == today && s.end?.let { it <= app.nowMinutes() } == true
             val tone = Colors.of(g, app.state.goals)
             val head = column(title(if (over) Alerts.question(s) else name), text(listOfNotNull(if (over && !g.isHabit) name else null, *s.topics.toTypedArray(), if (s.continued) "Goes on from last time" else if (s.again) "Once more" else null, "${Words.dateLong(s.date)}, $time").joinToString("\n"), 15.5f, color = Colors.MUTED), gap = 4)
             val c = column(head)
-            sources(app, s.sources, all) { session(app, s, true) }?.let { c.add(it, 14) }
+            sources(app, s.sources, all) { session(app, s, true, ended) }?.let { c.add(it, 14) }
+            noteRow(app, s.goal, s.number)?.let { c.add(it, 14) }
+            if (s.date == today && !over) c.add(big(Icon.SHORT, if (Focus.current(app)?.slot == s.slot) "Open the timer" else "Start the timer", "${Words.length(s.length)}, then it asks if you finished", Colors.ACCENT, Colors.INK) { Focus.start(app, s); app.show(FocusScreen(app, s.slot)) }, 14)
             if (s.date <= today) {
                 c.add(big(Icon.YES, if (g.isHabit) "Done" else if (s.classes > 1) (if (over) "Yes, ${all(s)}" else all(s).replaceFirstChar { it.uppercase() }) else if (over) "Yes, completed" else "Completed", null, tone.fill, tone.text) { done(app, s) }, 16)
                 for (n in s.classes - 1 downTo 1) c.add(big(Icon.YES, if (n == 1) "Only the first" else "Only the first $n", if (s.classes - n == 1) "The other one comes next time" else "The others come next time", tone.fill, tone.text) { done(app, s, n) }, 10)
@@ -159,6 +161,22 @@ object Sheets {
     private fun Ui.big(icon: Icon, label: String, sub: String?, fill: Int, ink: Int, action: () -> Unit) =
         row(icon(icon, ink, 26, 3f), column(text(label, 18f, Weight.BOLD, ink), sub?.let { text(it, 14f, color = ink) }).grow(), gap = 14).box(fill, 18).pad(18, 14).tap(listOfNotNull(label, sub).joinToString(". "), action)
 
+    /** The note of a session, or an offer to write one. */
+    private fun Ui.noteRow(app: MainActivity, g: Goal, number: Int?): View? {
+        if (number == null || g.isHabit) return null
+        val n = app.state.note(g.id, number)
+        return row(icon(Icon.PASTE, Colors.INK, 20), text(n?.text ?: "Add a note", 15f, if (n == null) Weight.SEMI else Weight.REGULAR).grow(), gap = 12).box(if (n == null) Colors.CARD else Colors.CREAM, 14, Colors.LINE).pad(14, 11)
+            .tap(if (n == null) "Add a note" else "Change the note: ${n.text}") { note(app, g, number, "Your note") }
+    }
+
+    private fun note(app: MainActivity, g: Goal, number: Int, title: String) = open(app) {
+        val old = app.state.note(g.id, number)
+        val box = field("Where you stopped, or what was hard", old?.text ?: "", 3)
+        column(title(title), note("${g.spec.name} $number${g.title(number)?.let { ". $it" } ?: ""}. You see it the next time."), box.top(12),
+            main("Save") { app.change(if (box.text.isBlank() && old == null) null else "Note saved") { Actions.note(it, g.id, number, app.today(), box.text.toString()) } }.top(14),
+            second(if (old == null) "No note" else "Cancel") { app.closeSheet() }.top(8), gap = 4)
+    }
+
     /** The prompt that makes or changes a schedule, to give to Claude or another assistant. */
     fun assistant(app: MainActivity, canChange: Boolean, first: Boolean = false) {
         var change = first
@@ -199,14 +217,18 @@ object Sheets {
 
     private fun marked(app: MainActivity, s: Session) = open(app) {
         val said = when (s.status) { Status.DONE -> "Done"; Status.SHORT -> "Short version done"; Status.PART -> "Not finished"; else -> "Missed" }
-        column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), if (s.status == Status.PART) text(goesOn(app, app.state, s, false), 15.5f) else null, main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)
+        column(title(Alerts.label(s)), text("${Words.dateLong(s.date)}. Marked as: $said", 15.5f, color = Colors.MUTED), if (s.status == Status.PART) text(goesOn(app, app.state, s, false), 15.5f) else null, noteRow(app, s.goal, s.number)?.top(6), main("Take the mark off") { app.change("Mark taken off") { Actions.unmark(it, s.slot) } }.top(14), second("Open ${s.goal.spec.name}") { app.show(GoalScreen(app, s.goal.id)) }, gap = 8)
     }
+
+    /** A timer that still runs for a session with an answer is over. */
+    private fun answered(app: MainActivity, s: Session) { if (Focus.current(app)?.slot == s.slot) Focus.stop(app) }
 
     /** "both completed", "all 3 completed". */
     fun all(s: Session) = if (s.classes == 2) "both completed" else "all ${s.classes} completed"
 
     /** [only] is how many of its classes got done, when it holds more than one. */
     fun done(app: MainActivity, s: Session, only: Int? = null) {
+        answered(app, s)
         val after = Actions.mark(app.state, s, Status.DONE, only)
         val label = after.marks[s.slot]?.classes?.takeIf { it.isNotEmpty() }?.let { "${s.goal.spec.name} ${Words.list(it.map { c -> "${c.number}" })}" } ?: s.goal.spec.name
         app.change("$label done") { Actions.mark(it, s, Status.DONE, only) }
@@ -228,12 +250,15 @@ object Sheets {
     }
 
     fun part(app: MainActivity, s: Session) {
+        answered(app, s)
         val after = Planner(Actions.mark(app.state, s, Status.PART), app.today())
         val end = after.state.goal(s.goal.id)?.let { after.forecast(it).onSchedule }
         app.change(end?.let { "You go on with it next time. New finish date: ${Words.dateYear(it, app.today())}" } ?: "You go on with it next time") { Actions.mark(it, s, Status.PART) }
+        app.state.marks[s.slot]?.number?.let { note(app, s.goal, it, "Where did you stop?") }
     }
 
     fun missed(app: MainActivity, s: Session) {
+        answered(app, s)
         app.change("Marked as missed") { Actions.mark(it, s, Status.MISSED) }
         val g = app.state.goal(s.goal.id) ?: return
         if (!g.isHabit && app.planner.forecast(g).let { it.daysLateOnSchedule > 0 || it.neverAtPace }) app.show(GoalScreen(app, g.id))

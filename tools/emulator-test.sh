@@ -69,6 +69,7 @@ adb logcat -c || true # Android 8 sometimes refuses
 NOW=$(adb shell date +%s | tr -d '\r'); ZONE=$(adb shell getprop persist.sys.timezone | tr -d '\r')
 START=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 300 ))" +%H:%M)
 LATER=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 1800 ))" +%H:%M)
+LAST=$(TZ="${ZONE:-UTC}" date -d "@$(( NOW + 2700 ))" +%H:%M)
 PLAN="## Goal: Drawing
 - Sessions: 5
 - Length: 5 min
@@ -79,6 +80,11 @@ PLAN="## Goal: Drawing
 - Length: 10 min
 - Days: daily
 - Time: $LATER
+## Goal: Writing
+- Sessions: 5
+- Length: 10 min
+- Days: daily
+- Time: $LAST
 ## My day
 - Sleep: 3 AM to 3:30 AM
 - Free time: 1 hour
@@ -152,10 +158,16 @@ done
 adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shell cmd statusbar collapse
 # Without an answer nothing changes, and it asks again when the app is opened.
 adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?"; shot 8-asks-again
-tap "No, continue next time"; wait_for "New finish date"
+tap "No, continue next time"; wait_for "Where did you stop?"; tap "No note"
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
 # A class that can't be done goes to the next session, and can be put back.
 tap "Reading 2 at*"; shot 8-plan-changes; tap "I can’t do this one*"; wait_for "Reading goes to the next session"; tap "Put it back"; wait_for "Reading 2"
+# The timer goes on while the app is closed, and can be ended early.
+tap "Today"; tap "Writing 1 at*"; tap "Start the timer*"; wait_for "min more"; shot 8-timer
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell dumpsys notification --noredact > "$OUT/notifications.txt"; grep "Time left" "$OUT/notifications.txt" > /dev/null || { echo "The timer isn't among the notifications."; exit 1; }
+adb shell cmd statusbar expand-notifications; sleep 2; shot 8-timer-notification; adb shell cmd statusbar collapse
+adb shell am force-stop "$PKG"; open_app; wait_for "The timer runs"; tap "Open"; tap "I’m done"; tap "Yes, completed"; tap "No tests for this one"
 # The backup goes to a folder the person picks in Android's own window.
 adb shell mkdir -p /sdcard/Documents; tap "You"; for _ in 1 2 3; do screen | grep "Automatic backup" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
 tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder

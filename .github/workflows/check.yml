@@ -78,6 +78,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Make it morning on the emulator
+        run: |
+          # The test plans sessions within the next hour, and those must not run into the night.
+          ahead=$(( 10 - 10#$(date -u +%H) )); [ $ahead -lt -12 ] && ahead=$(( ahead + 24 ))
+          echo "ZONE=Etc/GMT$(printf '%+d' $(( -ahead )))" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -85,6 +90,7 @@ jobs:
           target: ${{ matrix.target }}
           profile: pixel_5
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone ${{ env.ZONE }}
           script: bash tools/emulator-test.sh apk/app-debug.apk emulator-${{ matrix.api }} app.goaltracker.planner.debug apk/app-debug.apk apk/next
       - uses: actions/upload-artifact@v4
         if: always()

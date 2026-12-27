@@ -64,8 +64,10 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         if (YouScreen.asksName(app)) out += column(text("What should the app call you?", 16f, Weight.BOLD), note("Your name stays on this phone."), row(pill("Add my name", Colors.INK, Colors.ON_INK) { Sheets.name(app) }, pill("Skip", Colors.CARD) { YouScreen.nameAsked(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12)
         if (AutoBackup.failed(app)) out += row(column(text("The backup stopped", 16f, Weight.BOLD), note("The folder can’t be reached any more."), gap = 2).grow(), pill("Fix", Colors.INK, Colors.ON_INK) { Sheets.backups(app) }).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 10)
         else if (AutoBackup.offer(app, state)) out += column(text("Keep your progress safe", 16f, Weight.BOLD), note("It is only on this phone. The app can save a copy by itself each day."), row(pill("Choose a folder", Colors.INK, Colors.ON_INK) { Sheets.backups(app) }, pill("No", Colors.CARD) { AutoBackup.noOffer(app); app.refresh() }, gap = 8).top(8), gap = 2).box(Colors.CREAM, 16, Colors.ACCENT).pad(14, 12)
+        val timer = Focus.current(app)
+        if (timer != null) out += row(column(text(timer.name, 16f, Weight.BOLD, Colors.ON_INK), text(if (timer.paused) "The timer is paused" else "The timer runs", 14f, color = Colors.ON_INK), gap = 2).grow(), pill("Open", Colors.ACCENT) { app.show(FocusScreen(app, timer.slot)) }).box(Colors.INK, 16).pad(14, 10)
         // The time of a session is over: ask, and keep asking until there is an answer.
-        val open = planner.waiting(app.nowMinutes())
+        val open = planner.waiting(app.nowMinutes()).filter { it.slot != timer?.slot }
         open.firstOrNull()?.let { s ->
             val day = when (s.date) { today -> ""; today.minusDays(1) -> "Yesterday, "; else -> "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}, " }
             val habit = s.goal.isHabit
@@ -153,7 +155,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
                 val url = places.singleOrNull()?.url
                 row(icon(if (places.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
             }
-            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), where).grow(), tag).apply {
+            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), if (s.status == null) state.note(s.goal.id, s.number)?.let { text("Note: ${it.text}", 13.5f, color = ink) } else null, where).grow(), tag).apply {
                 box(if (missed) Colors.PAPER else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
                 tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
             })
