@@ -129,13 +129,8 @@ object Actions {
             if (n > 0) a.copy(number = n) else a
         })
         // Two marks must never share a number, or one done session would be lost.
-        // Notes go with their session too. A note whose session left the plan stays at its number, unless that one has its own.
-        val moved = after.notes.map { n ->
-            val g = after.goal(n.goalId)
-            if (n.title == null || g == null || g.gone) n else (g.spec.titles.indexOfFirst { it.equals(n.title, ignoreCase = true) } + 1).let { if (it > 0) n.copy(number = it) else n }
-        }.sortedByDescending { it.title?.equals(after.goal(it.goalId)?.title(it.number), ignoreCase = true) == true }.distinctBy { it.goalId to it.number }.sortedBy { it.date }
         val used = HashMap<Pair<Int, Int>, Int>()
-        return after.copy(notes = moved, marks = after.marks.mapValues { (_, m) ->
+        return after.copy(marks = after.marks.mapValues { (_, m) ->
             val g = after.goal(m.goalId)
             val same = m.status != Status.DONE && m.status != Status.PART || g == null || g.gone || before.goal(m.goalId)?.spec?.titles == g.spec.titles
             val now = m.classes.map { c ->
@@ -188,7 +183,6 @@ object Actions {
     private fun dropGoals(s: AppState, ids: Set<Int>) = s.copy(
         goals = s.goals.filter { it.id !in ids }, marks = s.marks.filterValues { it.goalId !in ids },
         moves = s.moves.filterKeys { it.substringBefore('|').toInt() !in ids }, skips = s.skips.filterKeys { it.substringBefore('|').toInt() !in ids }, joins = s.joins.filterKeys { it.substringBefore('|').toInt() !in ids }, again = s.again.filter { it.goalId !in ids }, extras = s.extras.filter { it.goalId !in ids }, tests = s.tests.filter { it.goalId !in ids },
-        notes = s.notes.filter { it.goalId !in ids },
     )
 
     /** "3 a week" without days: spread over the week, on the days with most room. */
@@ -232,13 +226,6 @@ object Actions {
     fun unmark(state: AppState, slot: String): AppState {
         val old = state.marks[slot] ?: return state
         return state.copy(marks = state.marks - slot, tests = withoutTests(state, old))
-    }
-
-    /** Writes the note of a session, or takes it away when [text] is blank. */
-    fun note(state: AppState, goalId: Int, number: Int, today: LocalDate, text: String): AppState {
-        val g = state.goal(goalId) ?: return state
-        val rest = state.notes.filterNot { it.goalId == goalId && it.number == number }
-        return state.copy(notes = if (text.isBlank()) rest else rest + Note(goalId, number, g.title(number), today, text.trim()))
     }
 
     private fun withoutTests(state: AppState, m: Mark) = state.tests.filterNot { t -> t.goalId == m.goalId && m.classes.any { it.number == t.number } }

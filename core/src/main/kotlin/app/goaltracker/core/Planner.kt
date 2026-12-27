@@ -290,51 +290,6 @@ class Planner(val state: AppState, val today: LocalDate) {
         return Totals(done.count { it.status == Status.DONE }, done.sumOf { it.length }, state.goals.count { !it.gone && !it.isHabit && forecast(it).finished })
     }
 
-    /** Minutes and sessions of one goal in one week: what was planned until now, and what was done. */
-    data class Week(val goal: Goal, val planned: Int, val done: Int, val sessions: Int, val doneSessions: Int)
-
-    /**
-     * The week that starts on [monday], up to now. A session that goes on next time counts with its time,
-     * because the time was spent. The short version counts with the length of the backup plan.
-     */
-    fun week(monday: LocalDate, now: Int): List<Week> = state.goals.filter { it.active }.mapNotNull { g ->
-        val list = (0L..6L).map { monday.plusDays(it) }.filter { it <= today }.flatMap { d -> sessionsOn(d).filter { it.goal.id == g.id && it.at != null && (it.status != null || d < today || it.end!! <= now) } }
-        val planned = list.filter { !it.extra }
-        fun minutes(s: Session) = when (s.status) { Status.DONE, Status.PART -> s.length; Status.SHORT -> minOf(s.length, g.spec.backup?.length ?: 0); else -> 0 }
-        if (list.isEmpty()) null else Week(g, planned.sumOf { it.length }, list.sumOf(::minutes), planned.size, list.count { it.status == Status.DONE || it.status == Status.PART })
-    }
-
-    /** The goal whose finish is most days after its date, or null when none is late. */
-    fun behind(): Forecast? = active.filter { !it.isHabit }.map(::forecast).filter { !it.finished && (it.neverAtPace || it.daysLate > 0) }
-        .maxByOrNull { if (it.neverAtPace) Int.MAX_VALUE else it.daysLate }
-
-    // ---- finding a session ----
-
-    /** A session that a search found. [session] is null when it has no place in the schedule. */
-    data class Found(val goal: Goal, val number: Int, val title: String, val date: LocalDate?, val done: Boolean, val session: Session?, val note: String?)
-
-    /** Sessions with every word of [query] in their name, their goal's name or their note. The next ones come first. */
-    fun find(query: String, max: Int = 60): List<Found> {
-        val words = query.lowercase().split(' ', ',').filter { it.isNotBlank() }
-        if (words.isEmpty()) return emptyList()
-        val placed = HashMap<Pair<Int, Int>, Session>()
-        for (l in days.values) for (s in l) if (s.status == null) for (n in s.numbers) placed.putIfAbsent(s.goal.id to n, s)
-        val marks = state.marks.values.filter { it.status == Status.DONE }.flatMap { m -> m.classes.map { (m.goalId to it.number) to m } }.toMap()
-        val out = mutableListOf<Found>()
-        for (g in state.goals.filter { !it.gone && !it.isHabit }) for (n in 1..g.total) {
-            val title = g.title(n) ?: ""
-            val note = state.note(g.id, n)?.text
-            val all = "${g.spec.name} $n $title ${note ?: ""}".lowercase()
-            if (words.any { it !in all }) continue
-            val s = placed[g.id to n]
-            val m = marks[g.id to n]
-            out += Found(g, n, title, s?.date ?: m?.date, n in done.getValue(g.id), s, note)
-        }
-        return out.sortedWith(compareBy({ it.done }, { it.date == null }, { if (it.done) -(it.date?.toEpochDay() ?: 0) else it.date?.toEpochDay() ?: 0 })).take(max)
-    }
-
-    // ---- advice ----
-
     data class Advice(val goal: Goal, val from: DayOfWeek, val to: DayOfWeek, val at: Int?, val missed: Int, val planned: Int)
 
     /** A weekday that keeps going wrong, with a day that has room. Needs two misses to speak up. */

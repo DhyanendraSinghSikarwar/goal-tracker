@@ -32,7 +32,6 @@ object StateJson {
         put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
         put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
         put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
-        put("notes", arr(s.notes) { n -> obj("goal" to n.goalId, "number" to n.number, "title" to n.title, "date" to n.date.toString(), "text" to n.text) })
         put("profile", obj("name" to s.profile.name, "goal" to s.profile.goal, "date" to s.profile.date?.toString(), "picture" to s.profile.picture))
         put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name))
         put("settings", s.settings.let { x ->
@@ -70,7 +69,6 @@ object StateJson {
         extras = o.list("extras") { Extra(it.getInt("id"), it.getInt("goal"), it.date("date")!!, it.int("at")) },
         events = o.list("events") { Event(it.getInt("id"), it.getString("name"), it.date("date")!!, it.getInt("from"), it.getInt("to")) },
         tests = o.list("tests") { ShortTest(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.optBoolean("done", false)) },
-        notes = o.list("notes") { Note(it.getInt("goal"), it.getInt("number"), it.str("title"), it.date("date")!!, it.getString("text")) },
         settings = o.optJSONObject("settings")?.let { x ->
             val d = Settings()
             Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),

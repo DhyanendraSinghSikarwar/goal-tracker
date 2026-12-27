@@ -271,64 +271,6 @@ class AppTest {
         control.pause().stop().destroy(); launch(); assertFalse(sees("Keep your progress safe"))
     }
 
-    // ---- timer and notes ----
-
-    /** A plan with one session that is on now, or starts within the day when the test runs near midnight. */
-    private fun nowPlan(): String {
-        val n = minOf(1440 - 31, java.time.LocalTime.now().let { it.hour * 60 + it.minute })
-        return "## Goal: Coding\n- Length: 30 min\n- Days: daily\n- Time: %02d:%02d\n- Practise from: [The list](https://example.org/list)\n### Sessions\n1. Joins\n2. Window functions\n3. Joins again\n## My day\n- Sleep: ${if (n < 720) "10 PM to 10:01 PM" else "3 AM to 3:01 AM"}".format(n / 60, n % 60)
-    }
-
-    @Test fun `the timer runs, pauses, and asks at the end`() {
-        Store.set(context, stateWith(nowPlan())); launch()
-        val s = Planner(app.state, today).sessionsOn(today).single()
-        // The alert's Start button starts it at once.
-        control.newIntent(Intent(context, MainActivity::class.java).putExtra("open", "timer:${s.slot}")); idle()
-        expect("left"); expect("Joins"); expect("The list"); assertTrue(texts().any { Regex("(30:00|29:5\\d)").matches(it) }); shot("A0-timer")
-        val note = shown().single { it.extras.getString("android.title") == "Coding 1" }; assertTrue(note.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
-        fun ends() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.filter { shadowOf(it.operation).savedIntent.action == "timer" }
-        assertEquals(1, ends().size)
-        tap("Pause"); expect("paused"); shot("61-timer-paused"); assertTrue(ends().isEmpty()); assertTrue(Focus.current(context)!!.paused)
-        tap("5 min more"); assertTrue(Focus.current(context)!!.left(0) in 34 * 60_000L..35 * 60_000L); tap("Go on"); assertEquals(1, ends().size)
-        // It goes on when the app is closed, and Today shows it.
-        control.pause().stop().destroy(); launch(); expect("The timer runs"); shot("62-timer-today")
-        // The question of the schedule waits for the timer. At its end the app asks.
-        AlertReceiver().onReceive(context, alert("ask|${s.slot}", "ASK", s.slot)); assertFalse(shown().any { it.actions?.size == 3 })
-        context.getSharedPreferences("focus", 0).edit().putLong("end", System.currentTimeMillis() - 5).commit()
-        AlertReceiver().onReceive(context, Intent(context, AlertReceiver::class.java).setAction("timer"))
-        assertEquals(null, Focus.current(context)); assertEquals("Did you finish this topic?", shown().single().extras.getString("android.title"))
-        // Done before the end.
-        app.refresh(); idle(); Focus.start(context, s); app.show(FocusScreen(app, s.slot)); idle(); Store.update(context) { it.copy(look = Look(Theme.DARK)) }; app.refresh(); idle(); shot("A1-timer-dark"); tap("I’m done"); expect("Did you finish this topic?"); tapAny("Yes, completed")
-        assertEquals(Status.DONE, app.state.marks[s.slot]!!.status); assertEquals(null, Focus.current(context))
-    }
-
-    @Test fun `where you stopped comes back the next time`() {
-        Store.set(context, stateWith(nowPlan())); launch()
-        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); expect("Add a note"); shot("63-session")
-        rare("ontinue next time."); tapPart("ontinue next time.")
-        expect("Where did you stop?"); all().filterIsInstance<EditText>().single().setText("Left joins are done"); shot("64-note"); tap("Save")
-        assertEquals("Left joins are done", app.state.notes.single().text)
-        app.show(TodayScreen(app, today.plusDays(1))); idle(); expect("Note: Left joins are done"); shot("65-note-next")
-        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); tap("Change the note: Left joins are done")
-        all().filterIsInstance<EditText>().single().setText(""); tap("Save"); assertTrue(app.state.notes.isEmpty())
-        // No note is fine too.
-        Store.set(context, stateWith(nowPlan())); app.reset(TodayScreen(app)); idle()
-        all().first { it.contentDescription?.startsWith("Coding 1 at") == true }.performClick(); idle(); rare("ontinue next time."); tapPart("ontinue next time."); tap("No note"); assertFalse(app.sheetOpen)
-    }
-
-    // ---- the week and the search ----
-
-    @Test fun `a word finds a session, and the week shows the hours`() {
-        Store.set(context, used()); launch()
-        tap("Goals"); tap("Find a session")
-        val box = all().filterIsInstance<EditText>().single()
-        box.setText("introduce"); idle(); expect("Spanish classes 1"); expect("Done, "); shot("68-find")
-        box.setText("math"); idle(); expect("These are the first 40"); layout(); box.setText("zebra"); idle(); expect("No session has these words")
-        box.setText("garden 9"); idle(); all().first { it.contentDescription?.startsWith("Garden project 9,") == true }.performClick(); idle(); assertTrue(app.sheetOpen); app.closeSheet()
-        app.show(ReviewScreen(app)); idle(); expect("Your week"); expect("is behind most"); shot("69-week"); tap("Week before"); expect(" of "); expect("planned"); expect("Week after"); shot("70-week-before")
-        Store.update(context) { it.copy(look = Look(Theme.DARK, Accent.GREEN)) }; app.back(); idle(); app.show(ReviewScreen(app)); idle(); shot("70b-week-dark")
-    }
-
     // ---- profile and settings ----
 
     @Test fun `it asks for a name once and greets with it`() {
@@ -432,8 +374,6 @@ class AppTest {
         // They say no, and can still skip it.
         Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)); idle()
         expect("The update wasn’t installed"); shot("44-update-no")
-        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_VERIFICATION_FAILURE")); idle()
-        expect("This phone stopped the update"); expect("Your app stays as it was"); shot("44-update-stopped")
         tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
         // Under You it is still there.
         tap("You"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")
@@ -609,7 +549,7 @@ class AppTest {
     @Test fun `week, review and plans`() {
         Store.set(context, used()); launch()
         tap("Week"); shot("21-week"); tap("Next week"); tap("Week before"); tap("Week before"); shot("22-last-week")
-        tap("Goals"); tap("Look back at your week"); expect("Your week"); shot("23-review"); app.back(); idle()
+        tap("Goals"); tap("Look back at 2 weeks"); expect("Your last 2 weeks"); shot("23-review"); app.back(); idle()
         tap("Plans"); expect("riya.md"); shot("24-plans")
         tap("Add a plan"); expect("Your other plans stay"); app.back(); idle()
         app.show(GitHubScreen(app)); idle(); shot("25-github"); tap("Find plans"); expect("isn’t a GitHub link"); app.back(); idle()

@@ -12,14 +12,13 @@ val keyFile: String? = System.getenv("SIGNING_KEY_FILE")
 
 android {
     namespace = "app.goaltracker.planner"
-    compileSdk = 36
+    compileSdk = 35
 
     defaultConfig {
         // Never change the id: phones would treat it as another app and lose the progress.
         applicationId = "app.goaltracker.planner"
         minSdk = 26
-        // Play Protect warns about an app made for a much older Android than the phone has. Raise this every year.
-        targetSdk = 36
+        targetSdk = 34
         // -PnextVersion makes the version after this one, for the test that updates the app from inside.
         val next = providers.gradleProperty("nextVersion").isPresent
         versionCode = version.getProperty("code").toInt() + if (next) 1 else 0

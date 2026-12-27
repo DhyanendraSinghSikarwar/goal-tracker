@@ -1,7 +1,5 @@
 package app.goaltracker.planner
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -68,9 +66,6 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(Flow(app, 8, 8).apply { for (a in Accent.entries) if (a != Accent.PHONE) addView(swatch(a) { look { it.copy(accent = a) } }) else if (Build.VERSION.SDK_INT >= 31) addView((if (state.look.accent == a) pill(a.label, Colors.INK, Colors.ON_INK) { } else pill(a.label) { look { it.copy(accent = a) } }).apply { isSelected = state.look.accent == a }) }, 6)
             add(label("Text"), 14)
             add(choice(TextSize.entries.map { it to it.label }, state.look.text) { t -> look { it.copy(text = t) } }, 6)
-
-            val widgets = AppWidgetManager.getInstance(app)
-            if (widgets?.isRequestPinAppWidgetSupported == true) add(setting("Home screen", "Add the next session") { widgets.requestPinAppWidget(ComponentName(app, NextWidget::class.java), null, null) }, 14)
 
             add(heading("Alerts"), 24)
             add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
