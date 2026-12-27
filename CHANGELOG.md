@@ -2,6 +2,9 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.11 (28 Dec 2026)
+- Going back to change your first goal no longer adds it twice
+
 ## 1.4.10 (28 Dec 2026)
 - A month view under "Week". Tap a day to open it
 - Small things to do, with a box to tick. What isn't done moves to the next day

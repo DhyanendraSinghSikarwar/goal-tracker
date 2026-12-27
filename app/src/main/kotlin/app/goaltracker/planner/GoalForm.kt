@@ -21,6 +21,10 @@ class GoalForm(app: MainActivity) : Screen(app) {
     private var at: Int? = null
     private var start = today
 
+    /** The goal this form added before the first day was built. Coming back to change it must not add it twice. */
+    private var added: Int? = null
+    private fun base(): AppState = added?.takeIf { !state.setUp }?.let { Actions.removeOwn(state, it) } ?: state
+
     private fun lines() = topics.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun spec(): GoalSpec {
@@ -33,7 +37,7 @@ class GoalForm(app: MainActivity) : Screen(app) {
         val finish = text("", 15.5f).box(Colors.CREAM, 16).pad(16, 12)
         fun told() {
             val g = spec()
-            val after = if (g.days.isNullOrEmpty()) null else Actions.addGoal(state, today, g.copy(name = g.name.ifEmpty { "\u0000" }))
+            val after = if (g.days.isNullOrEmpty()) null else Actions.addGoal(base(), today, g.copy(name = g.name.ifEmpty { "\u0000" }))
             val f = after?.let { a -> Planner(a, today).forecast(a.goals.last()) }
             finish.text = when { g.days.isNullOrEmpty() -> "Choose at least one day."; kind == GoalKind.HABIT -> "A habit has no end. A missed day doesn’t reset anything."; f == null -> "You already have a goal with this name."
                 f.onSchedule == null -> "Your fixed hours leave no room on ${Words.days(g.days!!)}."; else -> "${Words.count(g.total!!, "session")}, finished on ${Words.dateYear(f.onSchedule!!, today)} if you do them all." }
@@ -62,10 +66,10 @@ class GoalForm(app: MainActivity) : Screen(app) {
                 g.name.isEmpty() -> app.toast("Give it a name first.")
                 g.days.isNullOrEmpty() -> app.toast("Choose at least one day.")
                 else -> {
-                    val after = Actions.addGoal(state, today, g)
+                    val after = Actions.addGoal(base(), today, g)
                     if (after == null) app.toast("You already have a goal with this name.")
                     else if (state.setUp) { app.reset(TodayScreen(app)); app.change("${g.name} added") { after } }
-                    else { Store.set(app, after); app.show(HoursScreen(app, true)) }
+                    else { Store.set(app, after); added = after.goals.last().id; app.show(HoursScreen(app, true)) }
                 }
             }
         }, app::back)

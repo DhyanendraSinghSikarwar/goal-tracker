@@ -212,6 +212,7 @@ if [ -n "$NEXT" ]; then
   # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
   trap 'kill $SERVER' EXIT
+  for _ in $(seq 1 20); do curl -fsS http://localhost:8088/versions.json > /dev/null 2>&1 && break; sleep 1; done; sleep 3
   # The daily look runs while the app is closed, and a notification says that a version is out.
   adb shell input keyevent KEYCODE_HOME; adb shell cmd jobscheduler run -f "$PKG" 7
   update_itself "$(ls "$NEXT" | sed -n 's/^goal-tracker-\(.*\)\.apk$/\1/p')"

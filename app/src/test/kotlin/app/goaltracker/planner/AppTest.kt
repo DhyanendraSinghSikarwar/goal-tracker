@@ -219,7 +219,8 @@ class AppTest {
     @Test fun `a first goal without any file`() {
         launch(); tap("Add one goal. Type its name, days and time. No file needed"); shot("98-goal-form"); tap("Add it"); expect("Add a goal")
         fields()[0].setText("Guitar lessons"); idle(); expect("20 sessions, finished on"); fields()[1].setText("Chords\nRhythm"); idle(); tap("More, How many"); expect("21 sessions, finished on")
-        shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours"); tap("Build my day"); assertTrue(app.state.setUp)
+        shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours")
+        tap("Back"); expect("21 sessions, finished on"); tap("Add it"); expect("Your fixed hours"); assertEquals(1, app.state.goals.size); tap("Build my day"); assertTrue(app.state.setUp)
         val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertNotNull(g.target)
         tap("Plans"); expect("Made in the app"); shot("100-own-plan")
         // A habit, next to it.
