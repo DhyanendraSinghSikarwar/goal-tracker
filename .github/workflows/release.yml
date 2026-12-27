@@ -41,7 +41,7 @@ jobs:
           printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$file" 2>/dev/null || stop "SIGNING_KEY isn't the whole text of SIGNING_KEY.txt."
           openssl asn1parse -inform DER -in "$file" -noout 2>/dev/null || stop "SIGNING_KEY isn't the whole text of SIGNING_KEY.txt."
           PASSWORD=$(printf '%s' "$PASSWORD" | tr -d '[:space:]'); export PASSWORD
-          openssl pkcs12 -in "$file" -passin env:PASSWORD -nokeys -out /dev/null 2>/dev/null || stop "SIGNING_PASSWORD doesn't open the key. It must be the text of SIGNING_PASSWORD.txt, made together with that key."
+          openssl pkcs12 -in "$file" -passin env:PASSWORD -nokeys -out /dev/null 2>/dev/null || stop "SIGNING_PASSWORD doesn't open SIGNING_KEY. Copy both files again, each one whole."
           echo "Both secrets are there and belong together."
 
   release:
@@ -124,7 +124,7 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          target: default
           profile: pixel_5
           disable-animations: true
           script: bash tools/emulator-test.sh dist/goal-tracker.apk emulator-release app.goaltracker.planner

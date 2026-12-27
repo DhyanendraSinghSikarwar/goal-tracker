@@ -25,6 +25,9 @@ l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1")
   adb shell input tap $at; sleep 1
 }
 
+# A busy emulator can freeze its own home screen, and that message would cover the app.
+adb shell settings put global hide_error_dialogs 1
+for _ in $(seq 1 30); do [ "$(adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 3; done
 adb install -r "$APK"
 adb logcat -c || true # Android 8 sometimes refuses
 # A plan whose only session starts 12 minutes from now, so its alert is due in about 2.
