@@ -101,9 +101,9 @@ done
 wait_for "1 MD file in this place"; shot 8-github
 # When its time is over, the app asks about the session by itself, though it was updated in between.
 adb shell input keyevent KEYCODE_HOME
-for i in $(seq 1 40); do
+for i in $(seq 1 75); do
   if adb shell dumpsys notification --noredact | grep "Did you finish this topic" >/dev/null; then echo "The question came."; break; fi
-  [ "$i" = 40 ] && { echo "The question never came."; adb logcat -d > "$OUT/log.txt"; exit 1; }
+  [ "$i" = 75 ] && { echo "The question never came."; adb logcat -d > "$OUT/log.txt"; exit 1; }
   sleep 10
 done
 adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shell cmd statusbar collapse

@@ -3,6 +3,8 @@
 
     <!-- Only for reading public plans (GitHub.kt) and the app's own updates (Updater.kt) from GitHub. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the daily look for a new version wait until there is a connection. Android asks for it with setRequiredNetworkType. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Alerts at the exact minute. Android 13 and later grant the first to planner apps. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
