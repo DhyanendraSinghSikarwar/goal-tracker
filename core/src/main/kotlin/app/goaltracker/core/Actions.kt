@@ -123,25 +123,25 @@ object Actions {
     }
 
     /** A done session keeps its mark when the plan gives it another number. */
-    private fun renumber(before: AppState, after: AppState): AppState {
-        val marks = after.marks.mapValues { (_, m) ->
-            val title = m.title
-            val g = after.goal(m.goalId)
-            if (m.status != Status.DONE && m.status != Status.PART || title == null || g == null || g.gone || before.goal(m.goalId)?.spec?.titles == g.spec.titles) m else {
-                val n = g.spec.titles.indexOfFirst { it.equals(title, ignoreCase = true) } + 1
-                if (n > 0) m.copy(number = n) else m
-            }
-        }
+    private fun renumber(before: AppState, plan: AppState): AppState {
+        val after = plan.copy(again = plan.again.map { a ->
+            val n = if (a.title == null) 0 else plan.goal(a.goalId)?.takeIf { !it.gone }?.spec?.titles.orEmpty().indexOfFirst { it.equals(a.title, ignoreCase = true) } + 1
+            if (n > 0) a.copy(number = n) else a
+        })
         // Two marks must never share a number, or one done session would be lost.
-        val used = HashSet<Pair<Int, Int>>()
-        val fixed = marks.mapValues { (_, m) ->
-            val n = m.number
-            if (m.status != Status.DONE || n == null) return@mapValues m
-            var free = n
-            while (!used.add(m.goalId to free)) free++
-            if (free == n) m else m.copy(number = free)
-        }
-        return after.copy(marks = fixed)
+        val used = HashMap<Pair<Int, Int>, Int>()
+        return after.copy(marks = after.marks.mapValues { (_, m) ->
+            val g = after.goal(m.goalId)
+            val same = m.status != Status.DONE && m.status != Status.PART || g == null || g.gone || before.goal(m.goalId)?.spec?.titles == g.spec.titles
+            val now = m.classes.map { c ->
+                val n = if (same || c.title == null) 0 else g!!.spec.titles.indexOfFirst { it.equals(c.title, ignoreCase = true) } + 1
+                var free = if (n > 0) n else c.number
+                // A class can be done as often as it needs sessions.
+                if (m.status == Status.DONE) { while ((used[m.goalId to free] ?: 0) >= after.rounds(m.goalId, free)) free++; used.merge(m.goalId to free, 1, Int::plus) }
+                c.copy(number = free)
+            }
+            if (now == m.classes) m else m.copy(number = now.first().number, more = now.drop(1))
+        })
     }
 
     fun changes(before: AppState, after: AppState, planId: Int, today: LocalDate): List<PlanChange> {
@@ -182,7 +182,7 @@ object Actions {
 
     private fun dropGoals(s: AppState, ids: Set<Int>) = s.copy(
         goals = s.goals.filter { it.id !in ids }, marks = s.marks.filterValues { it.goalId !in ids },
-        moves = s.moves.filterKeys { it.substringBefore('|').toInt() !in ids }, extras = s.extras.filter { it.goalId !in ids }, tests = s.tests.filter { it.goalId !in ids },
+        moves = s.moves.filterKeys { it.substringBefore('|').toInt() !in ids }, skips = s.skips.filterKeys { it.substringBefore('|').toInt() !in ids }, joins = s.joins.filterKeys { it.substringBefore('|').toInt() !in ids }, again = s.again.filter { it.goalId !in ids }, extras = s.extras.filter { it.goalId !in ids }, tests = s.tests.filter { it.goalId !in ids },
     )
 
     /** "3 a week" without days: spread over the week, on the days with most room. */
@@ -208,24 +208,56 @@ object Actions {
 
     // ---- sessions ----
 
-    fun mark(state: AppState, s: Session, status: Status): AppState {
+    /** Says what happened to a session. [only] is how many of its classes got done, when it holds more than one. */
+    fun mark(state: AppState, s: Session, status: Status, only: Int? = null): AppState {
         val g = state.goal(s.goal.id) ?: return state
-        val done = state.doneNumbers(g)
         val old = state.marks[s.slot]
-        val number = if (g.isHabit) null else when {
-            old?.status == Status.DONE -> old.number
-            s.number != null && s.number !in done -> s.number
-            else -> (1..g.total).firstOrNull { it !in done }
-        }
-        if (status == Status.DONE && !g.isHabit && number == null) return state
-        val m = Mark(s.slot, g.id, s.date, status, number, number?.let(g::title), s.at, s.length, s.extra)
-        return state.copy(marks = state.marks + (s.slot to m), tests = if (status == Status.DONE) state.tests else state.tests.filterNot { it.goalId == g.id && it.number == old?.number && old?.status == Status.DONE })
+        val numbers = if (g.isHabit) emptyList() else if (old?.status == Status.DONE) old.classes.map { it.number } else {
+            // A past session doesn't know its numbers, so it takes the next ones that are open.
+            val open = state.openNumbers(g)
+            (s.numbers.filter { it in open } + open.filter { it !in s.numbers }.distinct()).take(maxOf(1, s.classes))
+        }.let { if (only == null) it else it.take(only) }
+        if (status == Status.DONE && !g.isHabit && numbers.isEmpty()) return state
+        val classes = numbers.map { Numbered(it, g.title(it)) }
+        val m = Mark(s.slot, g.id, s.date, status, numbers.firstOrNull(), classes.firstOrNull()?.title, s.at, s.length, s.extra, classes.drop(1))
+        return state.copy(marks = state.marks + (s.slot to m), tests = if (status == Status.DONE || old?.status != Status.DONE) state.tests else withoutTests(state, old))
     }
 
     fun unmark(state: AppState, slot: String): AppState {
         val old = state.marks[slot] ?: return state
-        return state.copy(marks = state.marks - slot, tests = state.tests.filterNot { it.goalId == old.goalId && it.number == old.number })
+        return state.copy(marks = state.marks - slot, tests = withoutTests(state, old))
     }
+
+    private fun withoutTests(state: AppState, m: Mark) = state.tests.filterNot { t -> t.goalId == m.goalId && m.classes.any { it.number == t.number } }
+
+    // ---- when a session doesn't work out ----
+
+    /** "I can't do this one": its class goes into [next], and every later one moves by one. It doesn't count as missed. */
+    fun skip(state: AppState, s: Session, next: Session?): AppState {
+        val more = state.joins[s.slot]?.add ?: 0
+        val out = state.copy(skips = state.skips + (s.slot to Skip(s.slot, s.date)), joins = state.joins - s.slot)
+        // Classes that were put into it go along.
+        return if (more == 0 || next == null) out else classesIn(out, next, state.classesIn(next.slot) + more)
+    }
+
+    fun putBack(state: AppState, slot: String): AppState = state.copy(skips = state.skips - slot)
+
+    /** "I need one more session": the same class again in the next place, and every later one moves by one. [by] can be -1 to take that back. */
+    fun oneMore(state: AppState, goalId: Int, number: Int, by: Int = 1): AppState {
+        val g = state.goal(goalId) ?: return state
+        val n = maxOf(0, state.rounds(goalId, number) - 1 + by)
+        val rest = state.again.filterNot { it.goalId == goalId && it.number == number }
+        return state.copy(again = if (n == 0) rest else rest + Again(goalId, number, g.title(number), n))
+    }
+
+    /** Does [count] classes in one session. The ones after it come forward. */
+    fun classesIn(state: AppState, s: Session, count: Int): AppState {
+        val add = count.coerceIn(1, AppState.MOST_CLASSES) - 1
+        return state.copy(joins = if (add == 0) state.joins - s.slot else state.joins + (s.slot to Join(s.slot, add)))
+    }
+
+    /** Two sessions change places. */
+    fun swap(state: AppState, a: Session, b: Session): AppState = move(move(state, a.slot, b.date, b.at), b.slot, a.date, a.at)
 
     /** "I did one more": a session outside the schedule. */
     fun didOneMore(state: AppState, goalId: Int, today: LocalDate, at: Int?): AppState {
@@ -279,9 +311,8 @@ object Actions {
 
     fun planTests(state: AppState, slot: String, recall: Recall, today: LocalDate): AppState {
         val m = state.marks[slot] ?: return state
-        val n = m.number ?: return state
-        val tests = recall.days.map { ShortTest(m.goalId, n, m.title, today.plusDays(it)) }
-        return state.copy(tests = state.tests.filterNot { it.goalId == m.goalId && it.number == n } + tests)
+        val tests = m.classes.flatMap { c -> recall.days.map { ShortTest(m.goalId, c.number, c.title, today.plusDays(it)) } }
+        return state.copy(tests = withoutTests(state, m) + tests)
     }
 
     fun testDone(state: AppState, test: ShortTest): AppState = state.copy(tests = state.tests.map { if (it == test) it.copy(done = true) else it })

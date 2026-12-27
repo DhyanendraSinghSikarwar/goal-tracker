@@ -104,6 +104,8 @@ Here is what I can tell you already:
 
 Use the file you loaded last. In the app, open **Plans** and tap **Upload a new version** on that plan. The app shows what changes before it uses the file, and your marks stay.
 
+A class you missed, or one that needs another session, needs no new file. Tap it in the app and choose what to do. Use this prompt when the plan itself changes: new classes, other days or hours, or a new goal.
+
 ````text
 Here is my schedule file for the app Goal Tracker, and what I want to add or change. Give me back the whole changed file.
 

@@ -7,7 +7,8 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Where to practise:** a plan can name a page, a file or a book for each session. A tap opens it, from the day, the session or the alert.
 - **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
-- **Changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
+- **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.
+- **Other changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 
 It has no account and no server. Progress stays on the phone. The app can save a copy by itself each day, in a folder you choose, and keeps the last 7 days. It reads public GitHub repos without a login and never writes to them.
 

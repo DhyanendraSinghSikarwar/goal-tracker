@@ -47,7 +47,9 @@ update_itself() { # the name of the new version
   any "Install" "Download and install"; sleep 5; shot 9-android-asks
   any "Update" "Install"
   for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=$1" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
-  open_app; wait_for "New in version"; shot 9-whats-new; tap "Good"
+  # Android stops the old copy once more when the install ends, and that can close an app opened too early.
+  sleep 5; open_app; sleep 5; screen | grep "New in version" > /dev/null || open_app
+  wait_for "New in version"; shot 9-whats-new; tap "Good"
   tap "Today"; no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 9-updated
   echo "The app updated itself and kept the marks."
 }
@@ -152,6 +154,8 @@ adb shell cmd statusbar expand-notifications; sleep 2; shot 8-question; adb shel
 adb shell am force-stop "$PKG"; open_app; wait_for "Did you finish this topic?"; shot 8-asks-again
 tap "No, continue next time"; wait_for "New finish date"
 tap "Next day"; wait_for "goes on from last time"; wait_for "Reading 2"; shot 8-next-day
+# A class that can't be done goes to the next session, and can be put back.
+tap "Reading 2 at*"; shot 8-plan-changes; tap "I can’t do this one*"; wait_for "Reading goes to the next session"; tap "Put it back"; wait_for "Reading 2"
 # The backup goes to a folder the person picks in Android's own window.
 adb shell mkdir -p /sdcard/Documents; tap "You"; for _ in 1 2 3; do screen | grep "Automatic backup" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
 tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder

@@ -2,6 +2,11 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.3 (28 Dec 2026)
+- Tap any session, on any day: "I can't do this one" sends it to the next session, and the later ones move by one
+- "I need one more session" repeats a class in the next session, and the later ones move by one
+- Do two classes in one session, or swap two sessions
+
 ## 1.4.2 (28 Dec 2026)
 - Light and dark themes, or the same as your phone
 - Choose a colour, or take your phone's own on Android 12 and later

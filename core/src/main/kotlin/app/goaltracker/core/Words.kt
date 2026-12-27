@@ -43,6 +43,9 @@ object Words {
 
     fun count(n: Int, one: String, many: String = one + "s"): String = "$n ${if (n == 1) one else many}"
 
+    /** "1", "1 and 2", "1, 2 and 3". */
+    fun list(l: List<String>): String = if (l.size < 2) l.joinToString("") else "${l.dropLast(1).joinToString(", ")} and ${l.last()}"
+
     fun timeOf(s: GoalSpec): String = when {
         s.atByDay.isNotEmpty() -> s.atByDay.entries.sortedBy { it.key }.joinToString(", ") { "${day(it.key)} ${time(it.value)}" }
         s.at != null -> time(s.at)

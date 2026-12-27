@@ -70,12 +70,14 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val day = when (s.date) { today -> ""; today.minusDays(1) -> "Yesterday, "; else -> "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}, " }
             val habit = s.goal.isHabit
             val pills = listOfNotNull(
-                pill(if (habit) "Yes" else "Yes, completed", Colors.INK, Colors.ON_INK) { Sheets.done(app, s) },
+                pill(if (habit) "Yes" else if (s.classes > 1) "Yes, ${Sheets.all(s)}" else "Yes, completed", Colors.INK, Colors.ON_INK) { Sheets.done(app, s) },
+                if (s.classes > 1) pill("Only some", Colors.CARD) { Sheets.session(app, s) } else null,
                 if (habit) null else pill("No, continue next time", Colors.CARD) { Sheets.part(app, s) },
                 pill("I missed it", Colors.CARD) { Sheets.missed(app, s) },
                 if (open.size > 1) pill("${open.size - 1} more to answer", Colors.CREAM) { Sheets.unmarked(app) } else null,
             )
-            out += column(text(Alerts.question(s), 17f, Weight.BOLD), text(listOfNotNull(Alerts.label(s), s.title).joinToString(". "), 15f), note("$day${Words.time(s.at!!)} to ${Words.time(s.end!!)}").apply { setTextColor(Colors.INK) },
+            out += column(text(Alerts.question(s), 17f, Weight.BOLD), text(listOfNotNull(Alerts.label(s), s.topic).joinToString(". "), 15f), note("$day${Words.time(s.at!!)} to ${Words.time(s.end!!)}").apply { setTextColor(Colors.INK) },
+                open.firstOrNull { it.date < today && !it.goal.isHabit }?.let(::comesAgain)?.let { note(it).apply { setTextColor(Colors.INK) } },
                 Flow(app, 8, 8).apply { pills.forEach(::addView) }.top(8), gap = 2).box(Colors.ACCENT, 18).pad(16, 14)
         }
         for (t in planner.testsDue()) {
@@ -84,6 +86,14 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
                 .box(Colors.of(g, state.goals).fill, 16).pad(14, 10)
         }
         if (out.isEmpty()) null else column(*out.toTypedArray(), gap = 8)
+    }
+
+    /** Without an answer the class counts as not taken, so it is planned again. Saying yes later moves the rest back. */
+    private fun comesAgain(s: Session): String? {
+        val next = (0L..60L).firstNotNullOfOrNull { n -> planner.sessionsOn(today.plusDays(n)).firstOrNull { it.goal.id == s.goal.id && it.status == null && it.number != null } } ?: return null
+        val on = when (next.date) { today -> "today"; today.plusDays(1) -> "tomorrow"; else -> "on ${Words.day(next.date.dayOfWeek)} ${Words.date(next.date)}" }
+        val was = if (s.date == today.minusDays(1)) "yesterday" else "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}"
+        return "${s.goal.spec.name} had no answer $was, so it comes again $on. If you did it, say yes, and the rest moves back."
     }
 
     /** The bar over the day: how the 24 hours are used. */
@@ -135,10 +145,10 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
                 else -> null
             }?.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
             val name = Alerts.label(s)
-            val sub = listOfNotNull(s.title, if (s.continued) "goes on from last time" else null, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
+            val sub = listOfNotNull(s.topic, if (s.continued) "goes on from last time" else if (s.again) "once more" else null, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
             val ink = if (missed) Colors.RED else tone.text
             // One place to practise opens right here. More than one are in the session.
-            val places = if (s.status == null) s.goal.spec.sourcesOf(s.number) else emptyList()
+            val places = if (s.status == null) s.sources else emptyList()
             val where = Alerts.where(s)?.takeIf { places.isNotEmpty() }?.let { w ->
                 val url = places.singleOrNull()?.url
                 row(icon(if (places.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
@@ -147,6 +157,11 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
                 box(if (missed) Colors.PAPER else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
                 tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
             })
+        }
+        for ((k, g) in planner.skippedOn(date)) if (date >= today) {
+            val at = (state.moves[k.slot]?.at ?: g.timeOn(date.dayOfWeek)) ?: continue
+            lines += Line(at, row(text(if (g.isHabit) "${g.spec.name} is left out" else "${g.spec.name} goes to the next session", 14.5f, color = Colors.MUTED).grow(), pill("Put it back", Colors.PALE) { app.change("${g.spec.name} is back") { Actions.putBack(it, k.slot) } }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }, gap = 8)
+                .box(Colors.PAPER, 14, Colors.DASHED, dashed = true).pad(14, 5))
         }
         // Free time fills the gaps of half an hour or more.
         val used = DayLayout.merge(busy + sessions.filter { it.at != null }.map { DayLayout.Busy(it.at!!, minOf(DayLayout.DAY, it.end!!), "", DayLayout.Kind.SESSION) })
@@ -203,6 +218,7 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
                         s.status == Status.DONE -> Chip("✓ ${s.goal.spec.name}", tone.fill, tone.text, null)
                         s.status == Status.PART -> Chip("${s.goal.spec.name}, not finished", tone.fill, tone.text, null)
                         s.at == null -> Chip("${s.goal.spec.name}, no room", Colors.ROSE, Colors.RED, null)
+                        s.classes > 1 -> Chip("${s.goal.spec.name} ×${s.classes}$time", tone.fill, tone.text, null)
                         s.extra -> Chip("${s.goal.spec.name}$time", tone.fill, tone.text, Colors.INK)
                         else -> Chip("${s.goal.spec.name}$time", tone.fill, tone.text, null)
                     }
@@ -295,8 +311,8 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
             add(setting("Backup plan", g.spec.backup?.text ?: "none yet") { Sheets.backup(app, g) }, 8)
             // What comes next, and where to practise it.
             (0L..60L).firstNotNullOfOrNull { n -> planner.sessionsOn(today.plusDays(n)).firstOrNull { it.goal.id == g.id && it.status == null } }?.let { s ->
-                Sheets.run { sources(app, g.spec.sourcesOf(s.number), allSources) { allSources = true; app.refresh() } }?.let {
-                    add(heading("Next: ${s.title ?: Alerts.label(s)}"), 18); add(it, 8)
+                Sheets.run { sources(app, s.sources, allSources) { allSources = true; app.refresh() } }?.let {
+                    add(heading("Next: ${s.topic ?: Alerts.label(s)}"), 18); add(it, 8)
                 }
             }
             add(second("I did one more today") { app.change("One more ${g.spec.name} done") { Actions.didOneMore(it, g.id, today, app.nowMinutes()) } }, 18)

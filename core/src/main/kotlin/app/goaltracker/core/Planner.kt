@@ -19,8 +19,19 @@ data class Session(
     val shiftedFor: String? = null,
     /** True when an earlier session with this number wasn't finished. */
     val continued: Boolean = false,
+    /** True when this class had a session before and needs one more. */
+    val again: Boolean = false,
+    /** The classes after [number], when this session does more than one. */
+    val more: List<Numbered> = emptyList(),
+    /** How many classes it holds. Known for a past session too, whose numbers aren't. */
+    val classes: Int = 1 + more.size,
 ) {
     val end: Int? get() = at?.plus(length)
+    val numbers: List<Int> get() = listOfNotNull(number) + more.map { it.number }
+    /** The names of its classes, where the plan has them. */
+    val topics: List<String> get() = listOfNotNull(title) + more.mapNotNull { it.title }
+    val topic: String? get() = topics.joinToString(" + ").ifEmpty { null }
+    val sources: List<Source> get() = if (number == null) goal.spec.sourcesOf(null) else numbers.flatMap { goal.spec.sourcesOf(it) }.distinct()
 }
 
 data class Forecast(
@@ -66,6 +77,7 @@ class Planner(val state: AppState, val today: LocalDate) {
     private val layout = DayLayout(state.settings, state.events)
     private val active = state.goals.filter { it.active && it.days.isNotEmpty() || it.active && hasLooseSlots(it) }
     private val done = state.goals.associate { it.id to state.doneNumbers(it) }
+    private val open = state.goals.associate { it.id to state.openNumbers(it).size }
     private val started = state.goals.associate { it.id to state.startedNumbers(it) }
     private val movesByDate = state.moves.values.groupBy { it.date }
     private val days = sortedMapOf<LocalDate, List<Session>>()
@@ -81,16 +93,20 @@ class Planner(val state: AppState, val today: LocalDate) {
     /** The unmarked places a goal has on a date, before they get a time. */
     private fun slotsOn(g: Goal, date: LocalDate): List<Slot> = buildList {
         val id = "${g.id}|$date"
-        if (isRegular(g, date) && id !in state.moves) add(Slot(id, g.id, date, g.timeOn(date.dayOfWeek), g.spec.part, g.length))
-        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) add(Slot(m.slot, g.id, date, m.at, g.spec.part, m.length ?: g.length, 'x' in m.slot))
-        for (x in state.extras) if (x.goalId == g.id && x.date == date && x.slot !in state.moves) add(Slot(x.slot, g.id, date, x.at, g.spec.part, g.length, true))
+        fun put(slot: String, at: Int?, length: Int, extra: Boolean) {
+            if (slot !in state.skips) add(Slot(slot, g.id, date, at, g.spec.part, length, extra, if (g.isHabit) 1 else state.classesIn(slot)))
+        }
+        if (isRegular(g, date) && id !in state.moves) put(id, g.timeOn(date.dayOfWeek), g.length, false)
+        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) put(m.slot, m.at, m.length ?: g.length, 'x' in m.slot)
+        for (x in state.extras) if (x.goalId == g.id && x.date == date && x.slot !in state.moves) put(x.slot, x.at, g.length, true)
     }
 
     private fun isRegular(g: Goal, date: LocalDate) =
         date >= g.since && (g.spec.start == null || date >= g.spec.start) && date.dayOfWeek in g.days && date !in state.settings.daysOff
 
     private fun walk() {
-        val undone = active.associate { g -> g.id to ArrayDeque(if (g.isHabit) emptyList() else (1..g.total).filter { it !in done.getValue(g.id) }) }
+        val undone = active.associate { g -> g.id to ArrayDeque(state.openNumbers(g)) }
+        val begun = done.flatMap { (id, ns) -> ns.map { id to it } }.toHashSet()
         val horizon = today.plusDays(HABIT_DAYS)
         val limit = today.plusDays(MAX_DAYS)
         var date = today
@@ -105,11 +121,12 @@ class Planner(val state: AppState, val today: LocalDate) {
             val sessions = placed.sortedBy { it.at ?: Int.MAX_VALUE }.map { p ->
                 val g = open.first { it.id == p.slot.goalId }
                 val queue = undone.getValue(g.id)
-                val number = if (g.isHabit || p.at == null) null else queue.removeFirstOrNull()
+                val numbers = if (g.isHabit || p.at == null) emptyList() else List(minOf(p.slot.classes, queue.size)) { queue.removeFirst() }
+                val number = numbers.firstOrNull()
                 if (!g.isHabit && p.at != null && number == null) return@map null
                 if (number != null && queue.isEmpty()) finish[g.id] = date
-                if (p.at != null) regular.getOrPut(g.id) { mutableListOf() } += date
-                Session(p.slot.id, g, date, p.at, p.slot.length, number, number?.let(g::title), null, p.slot.extra, p.shiftedFor, number in started.getValue(g.id))
+                if (p.at != null) repeat(maxOf(1, numbers.size)) { regular.getOrPut(g.id) { mutableListOf() } += date }
+                Session(p.slot.id, g, date, p.at, p.slot.length, number, number?.let(g::title), null, p.slot.extra, p.shiftedFor, number in started.getValue(g.id), number != null && !begun.add(g.id to number), numbers.drop(1).map { Numbered(it, g.title(it)) })
             }.filterNotNull()
             if (sessions.isNotEmpty() || marked.isNotEmpty()) days[date] = order(marked + sessions)
             date = date.plusDays(1)
@@ -117,7 +134,7 @@ class Planner(val state: AppState, val today: LocalDate) {
     }
 
     private fun markedOn(date: LocalDate): List<Session> = state.marks.values.filter { it.date == date }.mapNotNull { m ->
-        state.goal(m.goalId)?.let { Session(m.slot, it, date, m.at, m.length, m.number, m.title, m.status, m.extra) }
+        state.goal(m.goalId)?.let { Session(m.slot, it, date, m.at, m.length, m.number, m.title, m.status, m.extra, more = m.more) }
     }
 
     private fun order(s: List<Session>) = s.sortedBy { it.at ?: Int.MAX_VALUE }
@@ -127,8 +144,17 @@ class Planner(val state: AppState, val today: LocalDate) {
     fun sessionsOn(date: LocalDate): List<Session> = if (date >= today) days[date].orEmpty() else {
         val open = active.flatMap { slotsOn(it, date) }.filter { it.id !in state.marks }
         val placed = layout.place(date, open)
-        order(markedOn(date) + placed.map { p -> Session(p.slot.id, state.goal(p.slot.goalId)!!, date, p.at, p.slot.length, null, null, null, p.slot.extra, p.shiftedFor) })
+        order(markedOn(date) + placed.map { p -> Session(p.slot.id, state.goal(p.slot.goalId)!!, date, p.at, p.slot.length, null, null, null, p.slot.extra, p.shiftedFor, classes = p.slot.classes) })
     }
+
+    /** The next session of the same goal, or null when there is none in the next months. */
+    fun nextAfter(s: Session): Session? = (0L..NEXT_DAYS).firstNotNullOfOrNull { n ->
+        val d = s.date.plusDays(n)
+        if (d < today) null else sessionsOn(d).firstOrNull { it.goal.id == s.goal.id && it.slot != s.slot && it.status == null && it.at != null && (n > 0 || it.at > (s.at ?: 0)) }
+    }
+
+    /** Places of the day that the person can't use. */
+    fun skippedOn(date: LocalDate): List<Pair<Skip, Goal>> = state.skips.values.filter { it.date == date }.mapNotNull { k -> state.goal(k.slot.substringBefore('|').toInt())?.takeIf { it.active }?.let { k to it } }
 
     fun busyOn(date: LocalDate): List<DayLayout.Busy> = layout.busy(date)
 
@@ -144,10 +170,11 @@ class Planner(val state: AppState, val today: LocalDate) {
     // ---- finish dates ----
 
     fun forecast(goal: Goal): Forecast {
-        val doneCount = done.getValue(goal.id).count { it <= goal.total }
+        val total = goal.total + if (goal.isHabit) 0 else (1..goal.total).sumOf { state.rounds(goal.id, it) - 1 }
+        val doneCount = total - (open[goal.id] ?: 0)
         val (planned, did) = recent(goal)
         val sched = finish[goal.id]
-        val left = goal.total - doneCount
+        val left = total - doneCount
         var pace: LocalDate? = null
         var never = false
         if (!goal.isHabit && left > 0 && planned >= MIN_SESSIONS_FOR_PACE && did < planned) {
@@ -156,7 +183,7 @@ class Planner(val state: AppState, val today: LocalDate) {
                 never = pace == null
             }
         }
-        return Forecast(goal, doneCount, goal.total, sched, pace, planned, did, never)
+        return Forecast(goal, doneCount, total, sched, pace, planned, did, never)
     }
 
     /** Planned and done in the last four weeks. Extra sessions count as done but not as planned. */
@@ -166,12 +193,12 @@ class Planner(val state: AppState, val today: LocalDate) {
         var did = 0
         // A session that goes on next time is neither missed nor done. It already moved the finish date.
         for (m in state.marks.values) if (m.goalId == goal.id && m.date in from..today && m.status != Status.PART) {
-            if (!m.extra) planned++
-            if (m.status == Status.DONE) did++
+            if (!m.extra) planned += maxOf(1, m.classes.size)
+            if (m.status == Status.DONE) did += maxOf(1, m.classes.size)
         }
         var d = from
         while (d < today) {
-            planned += slotsOn(goal, d).count { it.id !in state.marks && !it.extra }
+            planned += slotsOn(goal, d).filter { it.id !in state.marks && !it.extra }.sumOf { it.classes }
             d = d.plusDays(1)
         }
         return planned to did
@@ -200,7 +227,7 @@ class Planner(val state: AppState, val today: LocalDate) {
 
     /** Sessions of the goal that are done by the date if the schedule holds. */
     fun doneBy(goal: Goal, date: LocalDate): Int =
-        minOf(goal.total, done.getValue(goal.id).count { it <= goal.total } + days.subMap(today, date.plusDays(1)).values.sumOf { l -> l.count { it.goal.id == goal.id && it.status == null && it.number != null } })
+        forecast(goal).let { f -> minOf(f.total, f.done + days.subMap(today, date.plusDays(1)).values.sumOf { l -> l.filter { it.goal.id == goal.id && it.status == null }.sumOf { it.numbers.size } }) }
 
     // ---- catching up ----
 
@@ -294,6 +321,7 @@ class Planner(val state: AppState, val today: LocalDate) {
     companion object {
         private const val HABIT_DAYS = 70L
         private const val MAX_DAYS = 365L * 5
+        private const val NEXT_DAYS = 120L
         const val MIN_SESSIONS_FOR_PACE = 3
 
         /** More than this at once is a plan nobody keeps. */
