@@ -2,6 +2,22 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 7,
+   "name": "1.4.2",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.2.apk",
+   "size": 956643,
+   "sha256": "698f5a6489d25fe22e30db797d0482edd7b497132b111707e5dec55f1f2a10e5",
+   "minSdk": 26,
+   "notes": [
+    "Light and dark themes, or the same as your phone",
+    "Choose a colour, or take your phone's own on Android 12 and later",
+    "Three text sizes",
+    "The app asks for your name once and greets you with it",
+    "The prompt that makes a schedule is now an option when you add a plan"
+   ]
+  },
+  {
    "code": 6,
    "name": "1.4.1",
    "date": "2026-12-27",
