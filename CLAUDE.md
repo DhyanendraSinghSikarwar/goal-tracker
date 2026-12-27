@@ -4,6 +4,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
 
 ## Must not change
 
+- **This repo is public.** Everyone can read the code, the whole history, commit messages, release notes and workflow logs. Nothing personal goes in: no real plan or schedule file, no names, routine, job or money matters, private links or study notes, and no keys. Tests and examples use made-up people. Something pushed by mistake stays in the history, so look at `git diff --cached` before every commit.
 - **The signing key.** Phones only accept an update signed with the same key. It lives in two repository secrets (`SIGNING_KEY`, `SIGNING_PASSWORD`) and with the owner. Never print it, commit it or make a new one.
 - **The app id** `app.goaltracker.planner`. With another id, phones treat it as another app and the progress is gone.
 - **Saved progress.** `state.json` on people's phones was written by older versions. `StateJson.kt` must keep reading them. Give new fields a default. For a bigger change, raise the version number in the file, convert the old form, and add a test with a file in the old form.
