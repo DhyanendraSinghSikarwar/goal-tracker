@@ -2,6 +2,21 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 19,
+   "name": "1.4.13",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.13.apk",
+   "size": 1074835,
+   "sha256": "d237c06700f6716fc13bd7c107d961909e7fb001f88af0bb4d6643f924208604",
+   "minSdk": 26,
+   "notes": [
+    "Four calmer ways to see your day, beside the one you know: a short list, now and next, a time grid, and a day clock",
+    "In the short list, each session is one line. A tap opens everything about it",
+    "Tap \"Change the layout\" under your day, or \"Day layout\" under \"You\". Your day stays as it is until you do",
+    "Gentle movement when a day opens and when you finish a session. It stops if animations are off on your phone"
+   ]
+  },
+  {
    "code": 17,
    "name": "1.4.12",
    "date": "2026-12-28",
