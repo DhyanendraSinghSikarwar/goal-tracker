@@ -9,7 +9,7 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Where to do it:** a plan can name the place of each session, such as a course page, a folder or a tutor, and what to practise from. A tap opens it, from the day, the session or the alert.
 - **Public holidays:** a holiday has the hours and sessions of your weekend, and finish dates move along without counting as late. The app knows the holidays of Telangana and the national days of India. Any day can be made a holiday, or stop being one.
 - **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
-- **Timer:** starts from a session or its alert, goes on when the app is closed, and asks at the end whether you finished.
+- **Timer:** starts from a session or its alert, goes on when the app is closed, and asks at the end whether you finished. "Your week" shows the time it counted.
 - **Notes:** write where you stopped. The app shows it the next time.
 - **Your week:** hours done and planned for each goal, and the goal that is behind most.
 - **Find:** any session by a word in its name or note.
@@ -17,6 +17,10 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **To do:** small things to tick, which move to the next day until they are done.
 - **Morning alert:** the plan of the day, when you want it.
 - **Help:** a short guide for the first time, and answers under "You".
+- **Flashcards:** questions and answers by topic, typed or from a text file. A card you know comes back later and later, one you missed comes back the next day.
+- **Job applications:** where each one stands, its interviews and what was asked. Copy all questions for a tutor or an assistant.
+- **Evening questions:** sleep, workout and energy in three taps, off until you turn them on. After some weeks "Your week" shows which days go best.
+- **Phone use:** how long you spend in each app, by day and by week, and a warning when you pass a limit you set. It is off until you turn it on, and the times never leave the phone, not even in a backup.
 - **Home screen:** a widget with the session that is on or comes next.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.

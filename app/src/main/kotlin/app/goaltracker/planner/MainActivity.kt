@@ -120,6 +120,8 @@ class MainActivity : Activity() {
         if (stack.isNotEmpty() && sheet == null) refresh()
         if (state.setUp) worker.execute { Alarms.reschedule(applicationContext, Store.get(applicationContext)) }
         Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is YouScreen)) refresh() }
+        // Also after coming back from Android's switch for it, and when a phone has dropped the alarm.
+        if (PhoneUse.wanted(this)) worker.execute { PhoneUse.look(applicationContext) }
         Updater.schedule(this)
         if (state.setUp) Updater.look(this, opened = true)
     }
@@ -143,6 +145,8 @@ class MainActivity : Activity() {
         reset(TodayScreen(this))
         when {
             where == "review" -> show(ReviewScreen(this))
+            where == "evening" -> show(EveningScreen(this))
+            where == "use" -> show(PhoneUseScreen(this))
             where == "update" -> { Alarms.showUpdate(this, null); show(UpdateScreen(this)) }
             where.startsWith("session:") -> near(where.removePrefix("session:"))?.let { Sheets.session(this, it) }
             where.startsWith("timer:") -> near(where.removePrefix("timer:"))?.let { if (it.status == null) { Focus.start(this, it); show(FocusScreen(this, it.slot)) } }
@@ -177,9 +181,13 @@ class MainActivity : Activity() {
 
     // ---- moving between screens ----
 
-    fun show(s: Screen) { closeSheet(); stack.addLast(s); refresh(true) }
+    fun show(s: Screen) { closeSheet(); undoBar?.let { root.removeView(it) }; undoBar = null; stack.addLast(s); refresh(true) }
 
     fun reset(s: Screen) { closeSheet(); stack.clear(); stack.addLast(s); refresh(true) }
+
+    /** Back to a screen of this kind that is open already, or a new one on top of today. */
+    inline fun <reified T : Screen> backTo() = backTo { it is T }
+    fun backTo(kind: (Screen) -> Boolean) { closeSheet(); while (stack.size > 1 && !kind(stack.last())) stack.removeLast(); if (!kind(stack.last())) stack.addLast(CardsScreen(this)); refresh(true) }
 
     fun back() {
         if (sheet != null) { closeSheet(); return }
@@ -312,6 +320,7 @@ class MainActivity : Activity() {
 
     fun pickPlan(of: Int? = null) { newVersionOf = of; pickFile() }
     private fun pickFile() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAN)
+    fun pickCards() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_CARDS)
     fun pickBackup() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP)
 
     fun pickPicture() = start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_PICTURE)
@@ -333,6 +342,7 @@ class MainActivity : Activity() {
         if (result != RESULT_OK || uri == null) return
         when (code) {
             PICK_PLAN -> openPlan(uri, newVersionOf)
+            PICK_CARDS -> background({ nameOf(uri) to readText(uri) }) { r -> r.onSuccess { (name, text) -> show(CardsCheckScreen(this, name, text)) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
             PICK_BACKUP -> background({ readText(uri) }) { r -> r.onSuccess { PlansScreen.restore(this, it) }.onFailure { toast(it.message ?: "Couldn’t read this file.") } }
             PICK_PICTURE -> background({ Pictures.load(this, uri) }) { r -> r.onSuccess { (current as? ProfileScreen)?.picture(it) }.onFailure { toast("Couldn’t open this picture.") } }
             PICK_FOLDER -> AutoBackup.use(this, uri) { ok -> if (!isDestroyed) { closeSheet(); refresh(); toast(if (ok) "Backup saved in ${AutoBackup.folderName(this)}" else "Couldn’t save there. Choose another folder.") } }
@@ -392,6 +402,7 @@ class MainActivity : Activity() {
         private const val SAVE = 3
         private const val PICK_FOLDER = 4
         private const val PICK_PICTURE = 5
+        private const val PICK_CARDS = 6
         private const val TYPED = "typed"
         private const val VERSION_OF = "version-of"
     }

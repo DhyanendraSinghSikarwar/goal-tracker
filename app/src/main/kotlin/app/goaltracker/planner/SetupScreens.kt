@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import app.goaltracker.core.Actions
 import app.goaltracker.core.Answers
 import app.goaltracker.core.AppState
+import app.goaltracker.core.Cards
 import app.goaltracker.core.GitHubLink
 import app.goaltracker.core.GoalKind
 import app.goaltracker.core.Need
@@ -112,12 +113,13 @@ class Draft(val name: String, val source: SourceKind, val url: String?, val text
     }
 }
 
-class PasteScreen(app: MainActivity, var text: String) : Screen(app) {
+class PasteScreen(app: MainActivity, var text: String, private val cards: Boolean = false) : Screen(app) {
     override fun build(): View = ui.run {
         val box = field("# Online course\nSessions: 30\nLength: 2 hours\nDays: Tue, Thu, Sat", text, 14) { text = it }.apply { textSize = 15f }
-        frame("Paste a plan", "Change anything you like before you use it.", box, column(
-            main("Read this plan") { if (text.isBlank()) app.toast("Paste a plan first.") else CheckScreen.open(app, Draft.pasted(app, text)) },
-            second("Save it as a file") { app.saveFile("my-plan.md", "text/markdown", text) }, gap = 8,
+        frame(if (cards) "Paste your cards" else "Paste a plan", "Change anything you like before you use it.", box, column(
+            if (cards) main("Read these cards") { app.show(CardsCheckScreen(app, null, text)) }
+            else main("Read this plan") { if (text.isBlank()) app.toast("Paste a plan first.") else CheckScreen.open(app, Draft.pasted(app, text)) },
+            second("Save it as a file") { app.saveFile(if (cards) "my-cards.md" else "my-plan.md", "text/markdown", text) }, gap = 8,
         ), app::back)
     }
 }
@@ -138,12 +140,12 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
             if (busy) add(text("Reading from GitHub…", 16f, Weight.SEMI), 16)
             if (list != null && !busy) {
                 val plans = list.filter { it.goals > 0 }
-                add(heading(if (plans.isEmpty()) "No plan files here yet" else "${Words.count(plans.size, "plan file")} found"), 18)
+                add(heading(if (plans.isEmpty()) "No plan files here yet" else "${Words.count(plans.size, "file")} found"), 18)
                 if (plans.isEmpty()) {
                     add(note("${Words.count(list.size + others, "MD file")} in this place, but none lists goals the way the app reads them. Claude can turn one into a plan file: copy the prompt and send it with your file."), 6)
                     add(second("Get the prompt to make a schedule") { Sheets.assistant(app, false) }, 10)
                 }
-                for (f in plans) add(row(column(text(f.path.substringAfterLast('/'), 17f, Weight.BOLD), note(listOfNotNull(f.path.substringBeforeLast('/', "").ifEmpty { null }, Words.count(f.goals, "goal")).joinToString(" · "))).grow(), pill("Use", Colors.ACCENT))
+                for (f in plans) add(row(column(text(f.path.substringAfterLast('/'), 17f, Weight.BOLD), note(listOfNotNull(f.path.substringBeforeLast('/', "").ifEmpty { null }, Words.count(f.goals, if (Cards.isCards(f.text.orEmpty())) "flashcard" else "goal")).joinToString(" · "))).grow(), pill("Use", Colors.ACCENT))
                     .box(Colors.PALE, 16).pad(14, 12).tap("Use ${f.path}") { use(f) }, 8)
                 if (others > 0) add(note("I looked at the first ${list.size} files. Paste a link to a folder or a file to reach the other $others."), 10)
             }
@@ -169,7 +171,7 @@ class GitHubScreen(app: MainActivity, private var link: String = "") : Screen(ap
         }
     }
 
-    private fun count(text: String) = PlanParser(LocalDate.now()).parse(text).goals.size
+    private fun count(text: String) = if (Cards.isCards(text)) Cards.parse(text).cards.size else PlanParser(LocalDate.now()).parse(text).goals.size
 
     private fun use(f: Found) { val l = parsed ?: return; CheckScreen.open(app, Draft.github(app, f.path.substringAfterLast('/'), l.rawUrl(f.path), f.text ?: return)) }
 
@@ -274,7 +276,8 @@ class CheckScreen(app: MainActivity, private val draft: Draft) : Screen(app) {
     }
 
     companion object {
-        fun open(app: MainActivity, draft: Draft) = app.show(if (draft.parsed.goals.isEmpty()) NoGoalsScreen(app, draft) else CheckScreen(app, draft))
+        /** A file of flashcards goes to its own screen, however it came in. */
+        fun open(app: MainActivity, draft: Draft) = app.show(if (Cards.isCards(draft.text)) CardsCheckScreen(app, draft.name.takeIf { draft.source != SourceKind.PASTED }, draft.text) else if (draft.parsed.goals.isEmpty()) NoGoalsScreen(app, draft) else CheckScreen(app, draft))
     }
 }
 
