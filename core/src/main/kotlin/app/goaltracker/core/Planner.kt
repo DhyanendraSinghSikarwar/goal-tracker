@@ -94,12 +94,12 @@ class Planner(val state: AppState, val today: LocalDate) {
     /** The unmarked places a goal has on a date, before they get a time. */
     private fun slotsOn(g: Goal, date: LocalDate): List<Slot> = buildList {
         val id = "${g.id}|$date"
-        fun put(slot: String, at: Int?, length: Int, extra: Boolean) {
-            if (slot !in state.skips) add(Slot(slot, g.id, date, at, g.spec.part, length, extra, if (g.isHabit) 1 else state.classesIn(slot)))
+        fun put(slot: String, at: Int?, length: Int, extra: Boolean, exact: Boolean = false) {
+            if (slot !in state.skips) add(Slot(slot, g.id, date, at, g.spec.part, length, extra, if (g.isHabit) 1 else state.classesIn(slot), exact && at != null))
         }
         if (isRegular(g, date) && id !in state.moves) put(id, g.timeOn(state.settings.weekday(date)), g.length, false)
         g.spec.extra?.at?.get(state.settings.weekday(date))?.let { at -> if (g.onItsWay(date) && date <= g.spec.extra.until && "$id|x" !in state.moves) put("$id|x", at, g.length, true) }
-        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) put(m.slot, m.at, m.length ?: g.length, 'x' in m.slot)
+        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) put(m.slot, m.at, m.length ?: g.length, 'x' in m.slot, m.exact)
         for (x in state.extras) if (x.goalId == g.id && x.date == date && x.slot !in state.moves) put(x.slot, x.at, g.length, true)
     }
 

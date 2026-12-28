@@ -14,6 +14,8 @@ data class Slot(
     val extra: Boolean = false,
     /** How many classes are done in it. */
     val classes: Int = 1,
+    /** Stays at [at], whatever else is there. */
+    val exact: Boolean = false,
 )
 
 /** A session with its place in the day. [at] is null when nothing was free. */
@@ -49,9 +51,10 @@ class DayLayout(private val settings: Settings, events: List<Event>) {
             busy += Busy(at, at + s.length, "", Kind.SESSION)
             out[s.id] = Placed(s, at, shiftedFor)
         }
+        for (s in slots) if (s.exact) take(s, s.at!!, null)
         // Fixed times first. One that clashes looks for another time the same day.
         val clashing = mutableListOf<Pair<Slot, String>>()
-        for (s in slots.filter { it.at != null }.sortedBy { it.at }) {
+        for (s in slots.filter { it.at != null && !it.exact }.sortedBy { it.at }) {
             val at = s.at!!
             val clash = busy.firstOrNull { it.from < at + s.length && at < it.to } ?: if (at + s.length > DAY) Busy(0, 0, "midnight", Kind.SLEEP) else null
             if (clash == null) take(s, at, null) else clashing += s to clash.name.ifEmpty { "another session" }

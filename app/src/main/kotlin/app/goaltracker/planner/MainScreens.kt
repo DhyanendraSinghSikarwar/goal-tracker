@@ -126,10 +126,13 @@ class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen
         open.firstOrNull()?.let { s ->
             val day = when (s.date) { today -> ""; today.minusDays(1) -> "Yesterday, "; else -> "${Words.day(s.date.dayOfWeek)} ${Words.date(s.date)}, " }
             val habit = s.goal.isHabit
+            val part = Sheets.planned(app, s) > 1
             val pills = listOfNotNull(
-                pill(if (habit) "Yes" else if (s.classes > 1) "Yes, ${Sheets.all(s)}" else "Yes, completed", Colors.INK, Colors.ON_INK) { Sheets.done(app, s) },
+                if (part) pill("This part is done", Colors.INK, Colors.ON_INK) { Sheets.done(app, s) } else null,
+                if (part) pill("All of it is done", Colors.CARD) { Sheets.allDone(app, s) } else pill(if (habit) "Yes" else if (s.classes > 1) "Yes, ${Sheets.all(s)}" else "Yes, completed", Colors.INK, Colors.ON_INK) { Sheets.done(app, s) },
                 if (s.classes > 1) pill("Only some", Colors.CARD) { Sheets.session(app, s) } else null,
-                if (habit) null else pill("No, continue next time", Colors.CARD) { Sheets.part(app, s) },
+                if (habit || part) null else pill("No, continue next time", Colors.CARD) { Sheets.part(app, s) },
+                pill("It took longer", Colors.CARD) { Sheets.times(app, s) },
                 pill("I missed it", Colors.CARD) { Sheets.missed(app, s) },
                 if (open.size > 1) pill("${open.size - 1} more to answer", Colors.CREAM) { Sheets.unmarked(app) } else null,
             )

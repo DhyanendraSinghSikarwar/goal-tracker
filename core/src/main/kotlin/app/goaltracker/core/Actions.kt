@@ -321,6 +321,74 @@ object Actions {
     fun move(state: AppState, slot: String, date: LocalDate, at: Int?, length: Int? = null): AppState =
         state.copy(moves = state.moves + (slot to Move(slot, date, at, length)))
 
+    // ---- when a session took longer ----
+
+    /** What happens to a session that another one runs into. */
+    enum class Cut {
+        /** It starts late, ends as planned, and gets one more session for the rest. */
+        SPLIT,
+        /** All of it, right after the other one. */
+        LATER,
+        /** It starts late, ends as planned, and that is enough. */
+        SHORTER,
+        /** Not that day. Its class goes to the next session. */
+        NEXT,
+    }
+
+    /** A session that has only [left] minutes now, from [from]. [laterAt] is where all of it would fit. */
+    data class Overlap(val session: Session, val from: Int, val left: Int, val laterAt: Int, val options: List<Cut>, val chosen: Cut)
+
+    /** [into] are the fixed hours it runs into. They stay as they are. */
+    data class Retimed(val state: AppState, val overlaps: List<Overlap>, val into: List<DayLayout.Busy>)
+
+    /**
+     * Gives a session its real times, also after it was marked. Every open session it runs into gets what [choices] says for
+     * its slot, or else the first of its options. One that starts later can run into the next one, so that is asked too.
+     */
+    fun retime(state: AppState, today: LocalDate, s: Session, from: Int, to: Int, choices: Map<String, Cut> = emptyMap()): Retimed {
+        require(from < to && to <= DayLayout.DAY)
+        fun AppState.set(o: Session, at: Int, length: Int) = copy(moves = moves + (o.slot to Move(o.slot, o.date, at, length, exact = true)))
+        fun meets(a: Int, b: Int, c: Int, d: Int) = a < d && c < b
+        val planner = Planner(state, today)
+        val day = planner.sessionsOn(s.date)
+        val busy = planner.busyOn(s.date)
+        val open = day.filter { it.slot != s.slot && it.status == null && it.at != null }
+        val taken = day.filter { it.slot != s.slot && it.status != null && it.status != Status.MISSED && it.at != null }
+        var out = state.set(s, from, to - from)
+        state.marks[s.slot]?.let { m -> out = out.copy(marks = out.marks + (s.slot to m.copy(at = from, length = to - from))) }
+        val overlaps = mutableListOf<Overlap>()
+        val claimed = mutableListOf(Range(from, to))
+        // What was planned on a day that is over stays as it was.
+        if (s.date >= today) for (o in open.sortedBy { it.at }) {
+            var a = o.at!!
+            var b = o.end!!
+            val hits = claimed.filter { meets(it.from, it.to, a, b) }
+            if (hits.isEmpty()) continue
+            for (h in hits) if (h.from <= a) a = maxOf(a, h.to) else b = minOf(b, h.from)
+            val left = maxOf(0, b - a)
+            var later = hits.maxOf { it.to }
+            while (true) later = claimed.filter { meets(it.from, it.to, later, later + o.length) }.maxOfOrNull { it.to } ?: break
+            val fits = later + o.length <= DayLayout.DAY && busy.none { meets(it.from, it.to, later, later + o.length) } && taken.none { meets(it.at!!, it.end!!, later, later + o.length) }
+            val options = listOfNotNull(if (o.number != null && left >= SHORTEST) Cut.SPLIT else null, if (fits) Cut.LATER else null, if (left >= SHORTEST) Cut.SHORTER else null, Cut.NEXT)
+            val chosen = choices[o.slot]?.takeIf { it in options } ?: options.first()
+            overlaps += Overlap(o, a, left, later, options, chosen)
+            when (chosen) {
+                Cut.SPLIT -> { out = oneMore(out.set(o, a, left), o.goal.id, o.numbers.last()); claimed += Range(a, b) }
+                Cut.SHORTER -> { out = out.set(o, a, left); claimed += Range(a, b) }
+                Cut.LATER -> { out = out.set(o, later, o.length); claimed += Range(later, later + o.length) }
+                Cut.NEXT -> out = skip(out, o, planner.nextAfter(o))
+            }
+        }
+        // The others don't move because of it.
+        val after = Planner(out, today).sessionsOn(s.date).associate { it.slot to it.at }
+        for (o in open) if (overlaps.none { it.session.slot == o.slot } && o.slot in after && after[o.slot] != o.at) out = out.set(o, o.at!!, o.length)
+        val into = busy.filter { meets(it.from, it.to, from, to) && (s.at == null || !meets(it.from, it.to, s.at, s.end!!)) }
+        return Retimed(out, overlaps, into)
+    }
+
+    /** Less than this isn't worth starting. */
+    private const val SHORTEST = 5
+
     /** Changes one weekday of a goal for good: another day, another time, or both. */
     fun moveEvery(state: AppState, goalId: Int, from: DayOfWeek, to: DayOfWeek, at: Int?): AppState = editGoal(state, goalId, Field.DAYS, Field.TIME) { s ->
         val days = (s.days.orEmpty() - from + to).toSortedSet()

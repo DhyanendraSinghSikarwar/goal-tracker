@@ -240,6 +240,40 @@ class AppTest {
         Store.set(context, Store.get(context).copy(look = look.copy(day = style))); app.reset(TodayScreen(app, on)); idle()
     }
 
+    /** 6:15 PM Spanish 45 min, 8 PM Piano 30 min, 9 PM a walk of 30 min. Spanish runs into the others. */
+    @Test fun `a session that takes longer asks about the one it runs into`() {
+        val tomorrow = today.plusDays(1)
+        fun on(day: LocalDate = tomorrow) = app.planner.sessionsOn(day).filter { it.at != null && it.at!! >= 18 * 60 }.map { "${it.goal.spec.name} ${it.at} ${it.length} ${it.number}" }
+        fun openIt() { day(DayStyle.FULL, tomorrow); tap(all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith("Spanish classes 2 at") }); tap(all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith("Make it longer or shorter") }) }
+        Store.set(context, stateWith(busyDay)); launch(); openIt(); expect("Change its times"); expect("No finish date moves."); shot("140-times")
+        // Nothing in the way: only this session changes.
+        tap("1 h more"); assertFalse(sees("was planned for")); tap("Save"); assertEquals(listOf("Spanish classes 1095 105 2", "Piano 1200 30 2", "Evening walk 1260 30 null"), on()); tap("Undo")
+        // 15 minutes into Piano: it is asked at once, and the first choice adds a session.
+        openIt(); tap("1 h more"); tap("15 min more"); expect("Piano 2 was planned for 8 PM"); expect("Only 15 min of its 30 min are left now"); expect("Do 15 min, and add a session to finish it"); shot("141-runs-into")
+        val before = app.planner.forecast(app.state.g("Piano")).onSchedule!!
+        tap("Save"); assertEquals(listOf("Spanish classes 1095 120 2", "Piano 1215 15 2", "Evening walk 1260 30 null"), on())
+        assertEquals(2, app.planner.sessionsOn(tomorrow.plusDays(1)).first { it.goal.spec.name == "Piano" }.number); assertEquals(before.plusDays(1), app.planner.forecast(app.state.g("Piano")).onSchedule)
+        for (style in DayStyle.entries) { day(style, tomorrow); shot("142-longer-${style.name.lowercase()}") }
+        app.change(null) { stateWith(busyDay) }
+        // All of it later, and what that runs into is asked as well.
+        openIt(); repeat(2) { tap("1 h more") }; tap("15 min less"); expect("Its time is gone now"); tap(all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith("Do all of it later") }); expect("Evening walk was planned for 9 PM"); shot("143-later")
+        tap("Save"); assertEquals(listOf("Spanish classes 1095 150 2", "Piano 1245 30 2", "Evening walk 1275 30 null"), on())
+        // It can be done, and changed after that too.
+        app.change(null) { stateWith(busyDay).let { s -> Actions.mark(s, Planner(s, today).sessionsOn(today).first { it.goal.spec.name == "Spanish classes" }, Status.DONE) } }
+        Sheets.session(app, app.planner.sessionsOn(today).first { it.goal.spec.name == "Spanish classes" }); idle(); expect("Marked as: Done"); shot("144-marked"); tap("Change its times"); tap("30 min more"); tap("Save"); assertEquals(75, app.state.marks.values.single().length)
+    }
+
+    @Test fun `after a shorter session the rest has its place already`() {
+        val yesterday = today.minusDays(1)
+        val s = stateWith(busyDay, yesterday); val first = Planner(s, yesterday).sessionsOn(yesterday).first { it.goal.spec.name == "Spanish classes" }
+        val cut = Actions.retime(s, yesterday, first, first.at!!, 20 * 60 + 15); assertEquals("Piano", cut.overlaps.single().session.goal.spec.name)
+        var t = cut.state; for (x in Planner(t, yesterday).sessionsOn(yesterday)) if (x.goal.spec.name != "Piano") t = Actions.mark(t, x, Status.DONE)
+        fun ask() { Sheets.session(app, app.planner.sessionsOn(yesterday).first { it.goal.spec.name == "Piano" }); idle() }
+        Store.set(context, t); launch(); ask(); expect("This part is done"); assertFalse(all().any { it.contentDescription?.startsWith("No, continue next time. ") == true }); shot("145-part")
+        tap("All of it is done. It needs no more sessions"); app.closeSheet(); assertEquals(2, app.planner.sessionsOn(today).first { it.goal.spec.name == "Piano" }.number)
+        app.change(null) { t }; ask(); tap(all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith("This part is done") }); app.closeSheet(); assertEquals(1, app.planner.sessionsOn(today).first { it.goal.spec.name == "Piano" }.number); assertEquals(2, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Piano" }.number)
+    }
+
     /** In each layout every session can be reached, with its place and all its choices. */
     @Test fun `each layout leads to all of a session`() {
         val tomorrow = today.plusDays(1)
@@ -290,6 +324,8 @@ class AppTest {
         Store.set(context, stateWith(busyDay)); launch()
         for (style in DayStyle.entries) { day(style, today); shot("small-day-${style.name.lowercase()}"); day(style, today.plusDays(1)); all().mapNotNull { it.contentDescription?.toString() }.firstOrNull { it.startsWith("Math practice") }?.let(::tap); shot("small-day-${style.name.lowercase()}-open"); app.closeSheet() }
         Sheets.layouts(app); idle(); shot("small-layouts")
+        app.closeSheet(); Sheets.times(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); tap("1 h more"); tap("15 min more"); expect("Do 15 min, and add a session to finish it"); shot("small-times")
+        Store.set(context, Store.get(context).copy(look = Look(Theme.DARK))); launch(); Sheets.times(app, app.planner.sessionsOn(today.plusDays(1)).first { it.goal.spec.name == "Spanish classes" }); idle(); tap("1 h more"); tap("15 min more"); shot("small-times-dark")
     }
 
     @Test fun `movement ends with everything in its place`() {
@@ -365,8 +401,8 @@ class AppTest {
 
     @Test fun `help answers and opens the right place`() {
         Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
-        val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") }
-        assertEquals(12, asked.size)
+        val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") || it.startsWith("A session took") }
+        assertEquals(13, asked.size)
         for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
         tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
         tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")

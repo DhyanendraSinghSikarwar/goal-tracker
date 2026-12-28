@@ -182,8 +182,8 @@ data class Again(val goalId: Int, val number: Int, val title: String?, val round
 /** [add] more classes in one session. */
 data class Join(val slot: String, val add: Int)
 
-/** One session moved by hand to another date or time. */
-data class Move(val slot: String, val date: LocalDate, val at: Int?, val length: Int? = null)
+/** One session moved by hand to another date or time. [exact] means these are its real times: the day is built around them. */
+data class Move(val slot: String, val date: LocalDate, val at: Int?, val length: Int? = null, val exact: Boolean = false)
 
 /** One session added to catch up. It uses the next session of the goal and doesn't make the goal longer. */
 data class Extra(val id: Int, val goalId: Int, val date: LocalDate, val at: Int?) {
@@ -233,8 +233,14 @@ data class AppState(
     /** The classes still to do, in order. One that needs more sessions is in it more than once. */
     fun openNumbers(goal: Goal): List<Int> {
         if (goal.isHabit) return emptyList()
-        val did = marks.values.filter { it.goalId == goal.id && it.status == Status.DONE }.flatMap { m -> m.classes.map { it.number } }.groupingBy { it }.eachCount()
-        return (1..goal.total).flatMap { n -> List(maxOf(0, rounds(goal.id, n) - maxOf(did[n] ?: 0, if (n in goal.spec.doneAlready) 1 else 0))) { n } }
+        val of = marks.values.filter { it.goalId == goal.id && (it.status == Status.DONE || it.status == Status.PART) }.sortedWith(compareBy({ it.date }, { it.at ?: 0 })).flatMap { m -> m.classes.map { it.number to m.status } }.groupBy({ it.first }, { it.second })
+        return (1..goal.total).flatMap { n ->
+            val said = of[n].orEmpty()
+            val rounds = rounds(goal.id, n)
+            val left = rounds - maxOf(said.count { it == Status.DONE }, if (n in goal.spec.doneAlready) 1 else 0)
+            // "Not finished" goes on in the session that is planned for it already, when there is one.
+            List(if (rounds == 1) maxOf(0, left) else maxOf(if (said.lastOrNull() == Status.PART) 1 else 0, left - minOf(rounds - 1, said.count { it == Status.PART }))) { n }
+        }
     }
 
     /** Session numbers that are done, from the plan and from marks. */

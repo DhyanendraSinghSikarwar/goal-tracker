@@ -22,6 +22,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
   - Class numbers aren't tied to days: `Planner` gives the open classes (`AppState.openNumbers`) to the places from today on. So a class that isn't taken moves by itself. `Skip` is a place that can't be used, `Again` a class that needs more sessions, `Join` more classes in one place
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
+  - `Actions.retime` gives a session its real times (`Move.exact`: the day is built around them, even over fixed hours), and says which open sessions it runs into, with the choices for each. "Not finished" uses up a session that was already added for the same class (`openNumbers`)
   - When a session is over, the alert asks "Did you finish this topic?", and Today asks again until there is an answer (`Planner.waiting`). No answer changes nothing
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead

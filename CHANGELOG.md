@@ -2,6 +2,11 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.14 (28 Dec 2026)
+- A session took longer? Tap it, then "It took longer", and set its real times. The rest of the day moves along
+- When it runs into the next session, the app asks what to do: use the time that is left and add a session to finish it, do all of it later, or leave it out that day
+- You can also make a session longer or shorter before it starts, and change the times of one that is done
+
 ## 1.4.13 (28 Dec 2026)
 - Four calmer ways to see your day, beside the one you know: a short list, now and next, a time grid, and a day clock
 - In the short list, each session is one line. A tap opens everything about it

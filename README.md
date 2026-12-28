@@ -20,6 +20,7 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Home screen:** a widget with the session that is on or comes next.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.
+- **When a session takes longer:** set its real times. If it runs into the next one, the app asks what to do with that: use the time that is left and add a session for the rest, do all of it later, or leave it out that day. The finish dates move along.
 - **Other changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 
 It has no account and no server. Progress stays on the phone. The app can save a copy by itself each day, in a folder you choose, and keeps the last 7 days. It reads public GitHub repos without a login and never writes to them.

@@ -28,7 +28,7 @@ object StateJson {
         put("skips", arr(s.skips.values) { k -> obj("slot" to k.slot, "date" to k.date.toString()) })
         put("joins", arr(s.joins.values) { j -> obj("slot" to j.slot, "add" to j.add) })
         put("again", arr(s.again) { a -> obj("goal" to a.goalId, "number" to a.number, "title" to a.title, "rounds" to a.rounds) })
-        put("moves", arr(s.moves.values) { m -> obj("slot" to m.slot, "date" to m.date.toString(), "at" to m.at, "length" to m.length) })
+        put("moves", arr(s.moves.values) { m -> obj("slot" to m.slot, "date" to m.date.toString(), "at" to m.at, "length" to m.length, "exact" to if (m.exact) true else null) })
         put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
         put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
         put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
@@ -65,7 +65,7 @@ object StateJson {
             Mark(it.getString("slot"), it.getInt("goal"), it.date("date")!!, Status.valueOf(it.getString("status")), it.int("number"), it.str("title"), it.int("at"), it.getInt("length"), it.optBoolean("extra", false),
                 it.list("more") { c -> Numbered(c.getInt("number"), c.str("title")) })
         }.associateBy { it.slot },
-        moves = o.list("moves") { Move(it.getString("slot"), it.date("date")!!, it.int("at"), it.int("length")) }.associateBy { it.slot },
+        moves = o.list("moves") { Move(it.getString("slot"), it.date("date")!!, it.int("at"), it.int("length"), it.optBoolean("exact")) }.associateBy { it.slot },
         skips = o.list("skips") { Skip(it.getString("slot"), it.date("date")!!) }.associateBy { it.slot },
         joins = o.list("joins") { Join(it.getString("slot"), it.optInt("add", 0)) }.associateBy { it.slot },
         again = o.list("again") { Again(it.getInt("goal"), it.getInt("number"), it.str("title"), it.optInt("rounds", 1)) },
