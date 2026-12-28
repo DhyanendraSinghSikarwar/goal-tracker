@@ -15,9 +15,9 @@ for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
 if hit: l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1"); [ -n "$at" ] || return 1; echo "Tapped: $1"; adb shell input tap $at; sleep 2; }
 adb shell getprop ro.build.version.release; adb shell dumpsys package com.google.android.gms | grep versionName | head -1; adb shell dumpsys package com.android.vending | grep versionName | head -1
 adb shell settings put global package_verifier_enable 1; adb shell settings put global package_verifier_user_consent 1; adb shell settings put global verifier_verify_adb_installs 1
-adb logcat -G 16M; sleep 100
+adb logcat -G 16M; sleep 60
 adb push "$APK" /sdcard/Download/app.apk
-adb shell cmd appops set com.google.android.documentsui REQUEST_INSTALL_PACKAGES allow
+for p in com.google.android.documentsui com.android.providers.downloads com.android.providers.downloads.ui com.google.android.providers.media.module; do adb shell cmd appops set --uid $p REQUEST_INSTALL_PACKAGES allow 2>&1; adb shell cmd appops set $p REQUEST_INSTALL_PACKAGES allow 2>&1; done
 adb shell am start -a android.intent.action.VIEW_DOWNLOADS; sleep 6; shot downloads
 tap app.apk || { adb shell am start -a android.intent.action.VIEW -d content://com.android.externalstorage.documents/root/primary -t vnd.android.document/root; sleep 5; shot files; tap Download; sleep 2; tap app.apk; }
 sleep 5; shot opened
@@ -29,6 +29,7 @@ for i in $(seq 1 60); do
     *"looks safe"*) result="SAFE"; shot safe; break;;
     *"App installed"*|*"Open|Done"*|*"Done|Open"*) result="INSTALLED"; break;;
     *"can request access to sensitive"*) result="SENSITIVE"; break;;
+    *"allowed to install unknown apps"*) tap Settings; sleep 2; shot source; tap "Allow from this source"; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2; screen | grep -q "nstall" || { adb shell am start -a android.intent.action.VIEW_DOWNLOADS; sleep 4; tap app.apk; };;
     *"Scan app"*) tap "Scan app";;
     *"app scan"*|*"hasn’t seen"*|*"unknown to Play Protect"*) tap "More details"; tap "Scan app" || tap "Send for a security check" || tap "Send";;
     *"Do you want to install"*|*"nstall this app"*) tap Install;;
@@ -37,5 +38,5 @@ for i in $(seq 1 60); do
   sleep 3
 done
 echo "RESULT $(basename "$APK" .apk): $result" | tee "$OUT/result.txt"
-adb logcat -d > "$OUT/log.txt"; grep -iE "verdict|JIT scan|Verification package|VerificationCheck|generic_malware|threatType|POTENTIALLY" "$OUT/log.txt" | cut -c1-400 | head -40
+adb logcat -d > "$OUT/log.txt"; grep -E "VerifyApps|JIT scan|Verification package|VerificationCheck|generic_malware|threatType|POTENTIALLY" "$OUT/log.txt" | cut -c1-400 | head -40
 exit 0
