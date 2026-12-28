@@ -1,3 +1,6 @@
+import java.time.Instant
+import java.time.ZoneOffset
+
 plugins { id("org.jetbrains.kotlin.jvm") }
 
 val root = file("../..")
@@ -28,6 +31,9 @@ val runtimeDir = layout.buildDirectory.dir("android")
 val copyRuntime by tasks.registering(Copy::class) { from(runtimeJar, runtimeJar2); into(runtimeDir) }
 
 tasks.test {
+    // What the app shows depends on the time of day, so for the tests it is always the morning.
+    val ahead = (10 - Instant.now().atOffset(ZoneOffset.UTC).hour).let { if (it < -12) it + 24 else it }
+    systemProperty("user.timezone", "GMT%+03d:00".format(ahead))
     dependsOn(copyRuntime)
     maxHeapSize = "2g"
     systemProperty("robolectric.offline", "true")

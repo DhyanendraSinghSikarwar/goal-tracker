@@ -308,7 +308,10 @@ class AppTest {
     @Test fun `marks, one open row and holidays work in the short list`() {
         Store.set(context, stateWith(busyDay)); launch(); day(DayStyle.SHORT, today)
         val rows = { n: String -> all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith(n) } }
-        tap(rows("Spanish classes 1")); expect("Introduce yourself"); tap(rows("Math practice 1")); expect("Fractions"); assertFalse(sees("Introduce yourself"))
+        // On the next day, because today's topics also stand in the question that comes when a session is over.
+        day(DayStyle.SHORT, today.plusDays(1))
+        tap(rows("Spanish classes 2")); expect("Talk about your work"); tap(rows("Math practice 2")); expect("Equations with one unknown"); assertFalse(sees("Talk about your work"))
+        day(DayStyle.SHORT, today); tap(rows("Math practice 1")); expect("Fractions")
         tap("Completed"); assertEquals(1, app.state.marks.size); shot("133-short-done")
         app.change(null) { Actions.makeHoliday(it, monday.plusDays(9), "Village fair", today) }
         for (style in DayStyle.entries) { day(style, monday.plusDays(9)); expect("Village fair"); expect("A holiday, so this day follows your Saturday") }

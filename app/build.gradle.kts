@@ -1,3 +1,6 @@
+import java.time.Instant
+import java.time.ZoneOffset
+
 import java.util.Properties
 
 plugins {
@@ -60,6 +63,9 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
     // A failed test says in the log what was on the screen.
     testOptions.unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    // What the app shows depends on the time of day, so for the tests it is always the morning.
+    val ahead = (10 - Instant.now().atOffset(ZoneOffset.UTC).hour).let { if (it < -12) it + 24 else it }
+    testOptions.unitTests.all { it.systemProperty("user.timezone", "GMT%+03d:00".format(ahead)) }
     lint {
         abortOnError = true
         textReport = true // so that a run's log shows every finding, not only the first
