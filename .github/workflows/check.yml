@@ -13,7 +13,7 @@ jobs:
       - name: Get the released files, as a phone does
         run: |
           mkdir -p apk; u=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/updates
-          curl -fsSL -o apk/new.apk $u/goal-tracker-1.4.16.apk; curl -fsSL -o apk/before.apk $u/goal-tracker-1.4.14.apk || curl -fsSL -o apk/before.apk https://github.com/$GITHUB_REPOSITORY/releases/download/v1.4.14/goal-tracker.apk
+          curl -fsSL -o apk/new.apk $u/goal-tracker-1.4.17.apk; curl -fsSL -o apk/before.apk $u/goal-tracker-1.4.16.apk || curl -fsSL -o apk/before.apk https://github.com/$GITHUB_REPOSITORY/releases/download/v1.4.16/goal-tracker.apk
           sha256sum apk/*
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: apk }
