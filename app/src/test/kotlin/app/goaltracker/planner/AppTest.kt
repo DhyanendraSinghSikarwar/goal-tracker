@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import app.goaltracker.core.Evening
+import app.goaltracker.core.Evenings
 import app.goaltracker.core.DayStyle
 import app.goaltracker.core.Event
 import app.goaltracker.core.Settings
@@ -28,6 +30,8 @@ import app.goaltracker.core.Status
 import app.goaltracker.core.TextSize
 import app.goaltracker.core.Theme
 import app.goaltracker.core.Updates
+import app.goaltracker.core.Usage
+import app.goaltracker.core.UseLimit
 import app.goaltracker.core.Words
 import java.io.File
 import java.io.FileOutputStream
@@ -399,10 +403,51 @@ class AppTest {
         app.reset(TodayScreen(app, today.plusDays(1))); idle(); expect("Coding tutor: open the repo practice and say \"start\"")
     }
 
+    @Test fun `flashcards come in, are asked and come back`() {
+        Store.set(context, stateWith()); launch(); tap("You"); tapPart("Flashcards"); expect("How a file looks"); shot("cards-empty"); tap("Bring cards in"); shot("cards-bring"); tap("Paste the text"); expect("Paste your cards"); tap("Read these cards"); expect("No cards found"); tap("Back"); tap("Back")
+        val file = "# Flashcards\n\n## Biology\nQ: What does a cell wall do?\nA: It keeps the shape of a plant cell. Animal cells don’t have one.\n\nQ: Where is the DNA?\nA: In the nucleus.\n\n## Spanish\nQ: How do you say “I would like a coffee”?\nA: Quisiera un café.\nQ: lost"
+        app.show(CardsCheckScreen(app, "cards.md", file)); idle(); expect("3 cards"); expect("Lines I couldn’t use"); shot("cards-check"); tap("Use these cards"); expect("3"); expect("new cards"); expect("2 today"); shot("cards")
+        tap("Start"); expect("1 of 3"); assertFalse(sees("In the nucleus.")); shot("cards-front"); tap("Show the answer"); shot("cards-back"); tap("Not yet"); expect("Where is the DNA?")
+        tap("Show the answer"); tap("I knew it"); expect("2 of 3"); tap("Show the answer"); tap("I knew it"); expect("Once more"); expect("What does a cell wall do?"); tap("Show the answer"); tap("I knew it")
+        expect("You knew 2 of 3 at once. The others come back tomorrow."); shot("cards-done"); tap("Good"); expect("0"); assertEquals(listOf(1, 1, 1), app.state.cards.map { it.box }); assertTrue(app.state.cards.all { it.due == LocalDate.now().plusDays(1) })
+        tapPart("Biology"); expect("Go through all of them now"); shot("cards-topic"); tap("Go through all of them now"); tap("Show the answer"); tap("I knew it"); assertEquals(listOf(1, 1, 1), app.state.cards.map { it.box }); tap("Back")
+        tapPart("Change Where is the DNA?"); expect("It came from cards.md. When you bring that file in again, the words in the file count."); shot("cards-edit"); tap("Delete it"); assertEquals(2, app.state.cards.size); tap("Undo"); assertEquals(3, app.state.cards.size)
+        app.show(CardsCheckScreen(app, "cards (1).md", file.replace("In the nucleus.", "Mostly in the nucleus.").replace("Q: lost", "Q: Water?\nA: Agua"))); idle(); expect("1 new, 1 changed"); shot("cards-again"); tap("Use the new version"); assertEquals(4, app.state.cards.size); expect("Flashcards")
+        app.reset(TodayScreen(app)); idle(); tap("1 flashcard for today"); expect("new card"); tap("Back"); tap("Undo".takeIf { sees(it) } ?: "Today")
+        // A file of cards is never read as a plan, whichever way it comes.
+        control.pause().stop().destroy(); launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, file)); tap("Read this plan"); expect("Lines I couldn’t use"); expect("Biology")
+    }
+
+    @Test fun `applications with interviews and questions`() {
+        Store.set(context, stateWith()); launch(); tap("You"); tapPart("Applications"); expect("Keep each company"); shot("jobs-empty"); tap("Add an application"); shot("jobs-add"); tap("Save"); expect("Add an application")
+        fun type(hint: String, s: String) { all().filterIsInstance<android.widget.EditText>().last { it.hint == hint }.setText(s); idle() }
+        type("Company", "Acme"); type("Role", "Analyst"); tap("Save"); expect("Acme"); expect("Applied"); tapPart("Acme, Analyst"); expect("None yet."); tap("Add an interview")
+        type("What they asked, one question on each line", "What is a p-value?\nExplain recall"); type("How it went", "Fine"); shot("jobs-round"); tap("Save"); expect("• Explain recall"); expect("Interviews since ${Words.dateYear(LocalDate.now(), LocalDate.now())}"); shot("jobs-one")
+        tap("Copy these questions"); assertTrue(context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.contains("- What is a p-value?"))
+        app.reset(TodayScreen(app)); idle(); expect("Interview: Acme"); shot("jobs-today"); app.show(JobsScreen(app)); idle(); expect("Copy all 2 questions"); shot("jobs")
+        tapPart("Acme, Analyst"); tap("Over"); expect("Over since"); tap("Change it"); tap("Delete it"); expect("Keep each company"); tap("Undo"); expect("Acme")
+    }
+
+    @Test fun `three questions in the evening`() {
+        Store.set(context, stateWith()); launch(); tap("You"); tap("Three questions in the evening"); assertNotNull(app.state.settings.evening); tap("Answer them now"); expect("Did you sleep on time last night?"); shot("evening")
+        tapPart("Did you sleep on time last night? Yes"); tapPart("How was your energy? Good"); shot("evening-answered"); tap("Save"); assertEquals(true to 3, app.state.evenings.single().let { it.slept to it.energy })
+        app.show(ReviewScreen(app)); idle(); expect("1 evening answered."); shot("evening-week")
+        val start = LocalDate.now().minusDays(29); Store.set(context, stateWith(since = start)); app.change(null) { s -> (0L..28L).fold(s) { a, n -> val d = start.plusDays(n); val good = n % 3 != 0L; val p = Planner(a, d)
+            val b = if (!good) a else p.sessionsOn(d).filter { !it.goal.isHabit }.fold(a) { x, c -> Actions.mark(x, c, Status.DONE) }; Evenings.save(Planner(b, d), Evening(d, good, n % 2 == 0L, 2)) } }
+        idle(); expect("After sleeping on time you did 100% of your plan"); shot("evening-look")
+    }
+
+    @Test fun `the timer writes down the time that ran`() {
+        Store.set(context, stateWith()); launch(); val s = app.planner.sessionsOn(LocalDate.now()).first { !it.goal.isHabit }
+        Focus.start(context, s); context.getSharedPreferences("focus", android.content.Context.MODE_PRIVATE).edit().putLong("end", System.currentTimeMillis() + (s.length - 25) * 60_000L - 500).commit()
+        Focus.pause(context); Focus.stop(context); assertEquals(listOf(25), Store.get(context).studied.map { it.minutes }); app.show(ReviewScreen(app)); idle(); shot("timer-week")
+        Focus.start(context, s); Focus.stop(context, keep = false); assertEquals(1, Store.get(context).studied.size)
+    }
+
     @Test fun `help answers and opens the right place`() {
         Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
         val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") || it.startsWith("A session took") }
-        assertEquals(14, asked.size)
+        assertEquals(18, asked.size)
         for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
         tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
         tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")
@@ -1049,6 +1094,63 @@ class AppTest {
         Store.set(context, stateWith()); launch(); tap("You"); tap("Plans"); tap("Add a plan"); tap("Paste the text. Copy a plan and paste it here")
         box().setText("## Goal: Chess\n- Sessions: 5\n- Length: 30 min\n- Days: daily"); tap("Read this plan"); tap("Looks right"); expect("Your fixed hours")
         tap("Back"); expect("Today"); assertEquals(2, app.state.plans.size); assertEquals(5, app.state.goals.size)
+    }
+
+    // ---- time in other apps ----
+
+    private fun install(app: String, name: String) = shadowOf(context.packageManager).run {
+        val main = android.content.ComponentName(app, "$app.Main")
+        installPackage(android.content.pm.PackageInfo().apply { packageName = app; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = app; this.name = name; nonLocalizedLabel = name } })
+        addActivityIfNotPresent(main); addIntentFilterForActivity(main, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+    }
+    private fun allowUse(on: Boolean) = shadowOf(context.getSystemService(android.app.AppOpsManager::class.java)).setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName, if (on) android.app.AppOpsManager.MODE_ALLOWED else android.app.AppOpsManager.MODE_IGNORED)
+    /** The app was in front from [from] to [to] minutes ago, or still is. */
+    private fun useApp(app: String, from: Int, to: Int?) {
+        val m = shadowOf(context.getSystemService(android.app.usage.UsageStatsManager::class.java)); val now = System.currentTimeMillis()
+        fun event(type: Int, ago: Int) = m.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setPackage(app).setClass("$app.Main").setEventType(type).setTimeStamp(now - ago * 60_000L).build())
+        event(1, from); if (to != null) event(2, to)
+    }
+    private fun looks() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.filter { shadowOf(it.operation).savedIntent.action == "use" }
+    private fun limitMessages() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.filter { it.channelId == "limits" || it.channelId == "quiet" }
+
+    @Test fun `phone use is off until the person turns it on`() {
+        install("com.example.video", "Video"); allowUse(false); PhoneUse.forget(context); useApp("com.example.video", 1, null)
+        Store.set(context, stateWith()); launch(); tap("You"); tap("Phone use, Off"); expect("Only on this phone"); shot("use-off")
+        assertTrue(looks().isEmpty()); assertEquals(Usage(), PhoneUse.read(context))
+        tap("Open the setting"); assertEquals(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS, shadowOf(app).nextStartedActivity.action)
+        app.refresh(); idle(); expect("Android’s switch is still off")
+        allowUse(true); app.refresh(); idle(); expect("in your apps today"); expect("Video")
+    }
+
+    @Test fun `phone use shows each app, warns at a limit and leaves nothing in a backup`() {
+        // Not close to midnight, where a part of these minutes belongs to the day before.
+        val room = LocalDateTime.now().let { it.hour * 60 + it.minute }; if (room < 60) return
+        install("com.example.video", "Video"); install("com.example.mail", "Mail"); allowUse(true); PhoneUse.forget(context)
+        useApp("com.example.mail", 50, 45); useApp("com.example.video", 40, null)
+        Store.set(context, stateWith().let { it.copy(settings = it.settings.copy(quiet = null)) }); launch(); PhoneUse.turnOn(context)
+        tap("You"); tap("Phone use, Time in your apps"); expect("45 min"); expect("40 min"); expect("5 min"); shot("use-day")
+        assertTrue("no limit, no looking", looks().isEmpty())
+        tap(texts().first { it == "Video" }); expect("Limit for a day"); shot("use-limit-empty"); tap("Limit for a day, Off"); expect("30 min"); tap("Limit for a week, Off"); expect("3 h 30"); shot("use-limit"); tap("Save")
+        expect("10 min over your limit of 30 min"); shot("use-over"); assertTrue("not at once when it is over already", limitMessages().isEmpty()); assertEquals(1, looks().size)
+        val wait = looks().single().triggerAtTime - System.currentTimeMillis(); assertTrue("$wait", wait in 200_000..301_000)
+        tap("Week"); expect("in your apps this week"); shot("use-week"); tap("Day")
+
+        PhoneUse.limit(context, "com.example.video", UseLimit(day = 41)); assertTrue(limitMessages().isEmpty())
+        val u = PhoneUse.read(context); assertEquals(41, u.limits.getValue("com.example.video").day)
+        useApp("com.example.video", 41, null); AlertReceiver().onReceive(context, Intent().setAction("use"))
+        val n = limitMessages().single(); assertEquals("Video: 41 min today", n.extras.getString(android.app.Notification.EXTRA_TITLE)); assertEquals("A time limit is reached", n.publicVersion.extras.getString(android.app.Notification.EXTRA_TITLE))
+        AlertReceiver().onReceive(context, Intent().setAction("use")); assertEquals("only once", 1, limitMessages().size)
+
+        assertFalse(StateJson.write(app.state).contains("example")); assertTrue(File(context.filesDir, "phone-use.txt").exists())
+        app.refresh(); idle(); tap("Set a limit for an app"); expect("Which app?"); expect("Mail"); shot("use-pick"); tap("Cancel")
+        tap("Turn it off"); shot("use-turn-off"); tap("Turn it off"); expect("Off"); assertTrue(looks().isEmpty()); assertTrue(PhoneUse.read(context).days.isEmpty()); assertEquals(1, PhoneUse.read(context).limits.size)
+        Sheets.deleteAll(app); idle(); tap("Delete everything"); assertFalse(File(context.filesDir, "phone-use.txt").exists())
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun `phone use fits on small phones`() {
+        install("com.example.video", "A video app with a rather long name"); allowUse(false); PhoneUse.forget(context); useApp("com.example.video", 20, null)
+        Store.set(context, stateWith()); launch(); app.show(PhoneUseScreen(app)); idle(); shot("small-use-off")
+        allowUse(true); PhoneUse.turnOn(context); PhoneUse.limit(context, "com.example.video", UseLimit(5, 90)); app.refresh(); idle(); shot("small-use"); tap(texts().first { it.startsWith("A video app") }); shot("small-use-limit")
     }
 
     @Test fun `reading is refused anywhere but GitHub`() {

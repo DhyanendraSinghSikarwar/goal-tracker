@@ -214,6 +214,28 @@ for n in 10 20 40 60 0; do
   sleep "$n"
 done
 wait_for "1 MD file in this place"; shot 8-github
+# Time in other apps. A person allows it in Android's settings; here that is one command. Then five minutes in one app pass its limit.
+find_text() { for _ in 1 2 3 4 5 6 7 8; do screen | grep -F "\"$1" > /dev/null && return 0; adb shell input swipe 500 1300 500 800; sleep 1; done; }
+SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+for _ in 1 2 3; do adb shell input keyevent KEYCODE_BACK; sleep 1; done # from the GitHub page back to "You"
+tap "You"; find_text "Phone use"; tap "Phone use, Off"; wait_for "Only on this phone"; shot 8-use-off
+tap "Open the setting"; sleep 4; shot 8-use-setting; screen | grep "Goal Tracker" > /dev/null || echo "::warning::Android's page for usage access doesn't show the app at once."
+adb shell appops set "$PKG" GET_USAGE_STATS allow; open_app
+if ! screen | grep "in your apps today" > /dev/null; then adb shell input keyevent KEYCODE_BACK; sleep 1; open_app; fi
+wait_for "in your apps today"; find_text "Set a limit for an app"; tap "Set a limit for an app"; wait_for "Which app?"; find_text "Settings"; tap "Settings"
+tap "Limit for a day, Off"; for _ in 1 2 3 4 5; do tap "Less, Each day"; done; wait_for "5 min"; shot 8-use-limit; tap "Save"
+adb shell settings put system screen_off_timeout 1800000
+# The hardest case: battery saving is on. Android 8 can't be switched over like this.
+if [ "$SDK" -ge 31 ]; then adb shell dumpsys battery unplug; adb shell settings put global low_power 1; sleep 1; echo "Battery saving: $(adb shell settings get global low_power)"; fi
+adb shell am start -W -a android.settings.SETTINGS > /dev/null; OPENED=$(adb shell date +%s | tr -d '\r')
+for i in $(seq 1 140); do
+  if adb shell dumpsys notification --noredact | grep "Settings: 5 min today" > /dev/null; then WAITED=$(( $(adb shell date +%s | tr -d '\r') - OPENED )); echo "The warning came after $WAITED seconds in the app. The limit was 300."; break; fi
+  [ "$i" = 140 ] && { echo "No warning at the limit."; adb shell dumpsys alarm | grep -A 12 "$PKG" | head -60; adb logcat -d > "$OUT/log.txt"; exit 1; }
+  sleep 3
+done
+shot 8-use-warning; [ "$WAITED" -le 380 ] || { echo "The warning came too late."; exit 1; }
+if [ "$SDK" -ge 31 ]; then adb shell settings put global low_power 0; adb shell dumpsys battery reset; fi
+open_app; wait_for "in your apps today"; shot 8-use-day
 # When its time is over, the app asks about the session by itself, though it was updated in between.
 adb shell input keyevent KEYCODE_HOME
 for i in $(seq 1 75); do

@@ -83,6 +83,8 @@ data class Settings(
     val clock24: Boolean = false,
     /** When the plan of the day comes as an alert. Null when it doesn't. */
     val morning: Int? = null,
+    /** When the questions of the evening come. Null when they don't. */
+    val evening: Int? = null,
     /** The list of public holidays in use. Null in a save from before the app knew holidays, see [Actions.adoptHolidays]. */
     val calendar: HolidayCalendar? = HolidayCalendar.TELANGANA,
     /** Holidays the person or a plan file added, with their names. */
@@ -210,6 +212,10 @@ data class AppState(
     val tests: List<ShortTest> = emptyList(),
     val notes: List<Note> = emptyList(),
     val todos: List<Todo> = emptyList(),
+    val cards: List<Card> = emptyList(),
+    val evenings: List<Evening> = emptyList(),
+    val studied: List<Studied> = emptyList(),
+    val jobs: List<Job> = emptyList(),
     val settings: Settings = Settings(),
     val profile: Profile = Profile(),
     val look: Look = Look(),
