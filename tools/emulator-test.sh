@@ -73,6 +73,9 @@ in_browser() {
     echo "::warning::No browser here that downloads. Installing the file that the app pointed to."
     if [[ "$NEXT" == live:* ]]; then curl -fsSL -o /tmp/next.apk "https://raw.githubusercontent.com/$(sed 's/@/\//' <<< "$(grep -v '^#' app/src/main/assets/updates.txt | head -1)")/goal-tracker-$1.apk"; else cp "$NEXT/goal-tracker-$1.apk" /tmp/next.apk; fi
     adb install -r /tmp/next.apk
+    # The emulators come with a test browser that can crash, and on Android 8 its message covers the app.
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true; adb shell am force-stop org.chromium.webview_shell || true
+    screen | grep -E 'text="(Open app again|Close app)"' > /dev/null && { adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1; } || true
   fi
   updated "$1"
 }
