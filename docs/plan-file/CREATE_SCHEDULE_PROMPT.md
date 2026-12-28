@@ -4,7 +4,7 @@ Goal Tracker reads your goals from one text file. You don't have to write it you
 
 1. **Copy** the first prompt into a new chat. Add what you already know about your goals, or let the assistant ask.
 2. **Save** its answer as a file that ends in `.md`, such as `my_schedule.md`. If the assistant can make a file, ask for one.
-3. **Load it** in the app: **Plans**, **Add a plan**, **Upload a file**. You can also choose **Paste the text**.
+3. **Load it** in the app: **You**, **Plans**, **Add a plan**, **Upload a file**. You can also choose **Paste the text**.
 
 To change something later, use the second prompt, further down.
 
@@ -110,7 +110,7 @@ Here is what I can tell you already:
 
 ## Prompt 2: change it later
 
-Use the file you loaded last. In the app, open **Plans** and tap **Upload a new version** on that plan. The app shows what changes before it uses the file, and your marks stay.
+Use the file you loaded last. In the app, open **You**, then **Plans**, and tap **Upload a new version** on that plan. The app shows what changes before it uses the file, and your marks stay.
 
 A class you missed, or one that needs another session, needs no new file. Tap it in the app and choose what to do. Use this prompt when the plan itself changes: new classes, other days or hours, or a new goal.
 

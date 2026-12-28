@@ -2,6 +2,12 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.15 (28 Dec 2026)
+- Updates come through your browser now: tap "Get it in the browser", then open the file. The app can no longer install anything itself, because Google Play Protect blocked it for that
+- Did a session at another time? Tap the one that is planned, then "I did it already", and say when. Its place stays, and the next session comes there
+- Your plans are under You now, right below your profile: upload a new version, get the prompt to change it, add and remove. The row of tabs has one less
+- The choice of a day layout is only under You now, no longer below the day
+
 ## 1.4.14 (28 Dec 2026)
 - A session took longer? Tap it, then "It took longer", and set its real times. The rest of the day moves along
 - When it runs into the next session, the app asks what to do: use the time that is left and add a session to finish it, do all of it later, or leave it out that day
