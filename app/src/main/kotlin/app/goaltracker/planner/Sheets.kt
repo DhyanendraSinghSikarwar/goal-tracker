@@ -284,13 +284,13 @@ object Sheets {
     /** How a day is laid out. The choice shows at once, with the way back. */
     fun layouts(app: MainActivity): Unit = open(app) {
         val c = column(title("Day layout"), text("Every session keeps all its choices, one tap away."), gap = 4)
-        for (x in DayStyle.entries) {
+        for ((group, styles) in DayStyle.entries.groupBy { it.group }.toSortedMap()) { c.add(heading(group.label), 18); for (x in styles) {
             val on = app.state.look.day == x
             val sketch = Sketch(app, x).apply { layoutParams = LinearLayout.LayoutParams(dp(46), dp(60)) }
             c.add(row(sketch, column(text(x.label, 16.5f, Weight.BOLD), text(x.about, 14.5f, color = Colors.MUTED), gap = 1).grow(), if (on) icon(Icon.YES, Colors.INK, 20) else null, gap = 14)
                 .box(if (on) Colors.CREAM else Colors.CARD, 16, if (on) Colors.INK else Colors.LINE).pad(14, 11).apply { isSelected = on }
                 .tap("${x.label}. ${x.about}") { app.reset(TodayScreen(app)); app.change(if (on) null else x.label) { it.copy(look = it.look.copy(day = x)) } }, 10)
-        }
+        } }
         c.add(second("Close") { app.closeSheet() }, 14)
         c
     }

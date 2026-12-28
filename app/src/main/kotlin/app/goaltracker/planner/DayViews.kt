@@ -89,6 +89,7 @@ class DayViews(private val screen: TodayScreen, private val sessions: List<Sessi
         DayStyle.FOCUS -> focus(entering)
         DayStyle.GRID -> listOf(grid())
         DayStyle.CLOCK -> clock(entering)
+        else -> DayLooks(screen, sessions, entering).rows(style)
     }
 
     private fun tone(s: Session) = Colors.of(s.goal, app.state.goals)
@@ -446,12 +447,19 @@ class Sketch(c: Context, private val style: DayStyle) : View(c) {
         val u = width / 24f; val round = 1.4f * u
         fun box(x: Float, y: Float, w: Float, h: Float, color: Int) { p.style = Paint.Style.FILL; p.color = color; c.drawRoundRect(x * u, y * u, (x + w) * u, (y + h) * u, round, round, p) }
         fun dot(i: Int) = Colors.full(tones[i % tones.size].dot)
+        fun line(x: Float, y: Float, w: Float) = box(x, y, w, 1.8f, Colors.MUTED)
         when (style) {
             DayStyle.FULL -> { box(0f, 0f, 24f, 3f, Colors.LINE); for (i in 0..2) { box(0f, 6f + i * 9, 4f, 2f, Colors.LINE); box(6f, 5f + i * 9, 18f, 7.4f, dot(i)) } }
             DayStyle.SHORT -> for (i in 0..5) { box(0f, 1.5f + i * 5, 4f, 2f, Colors.LINE); box(6f, .6f + i * 5, 1.4f, 3.8f, dot(i)); box(9f, 1.5f + i * 5, 11f - i % 3 * 2, 2f, Colors.MUTED) }
             DayStyle.FOCUS -> { box(0f, 0f, 24f, 16f, dot(1)); p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f * u; p.color = Colors.PAPER; c.drawCircle(17f * u, 8f * u, 4.2f * u, p); for (i in 0..1) { box(0f, 20f + i * 5, 2.4f, 2.4f, dot(i + 2)); box(5f, 20.2f + i * 5, 13f, 2f, Colors.MUTED) } }
             DayStyle.GRID -> { for (i in 0..5) box(5f, 1f + i * 5.6f, 19f, .5f, Colors.LINE); box(6f, 1.5f, 17f, 4f, dot(0)); box(6f, 9f, 17f, 8f, dot(1)); box(6f, 21f, 17f, 5f, dot(3)) }
             DayStyle.CLOCK -> { p.style = Paint.Style.STROKE; p.strokeWidth = 4f * u; val r = RectF(3f * u, 4f * u, 21f * u, 22f * u); p.color = Colors.LINE; c.drawArc(r, 0f, 360f, false, p); for (i in 0..2) { p.color = dot(i); c.drawArc(r, -80f + i * 95, 55f, false, p) }; box(4f, 26f, 16f, 2f, Colors.MUTED) }
+            DayStyle.CALM -> { box(0f, .5f, 24f, 1.6f, dot(0)); box(6f, 5f, 18f, 3f, Colors.LINE); box(6f, 9.5f, 18f, 9f, dot(1)); box(6f, 20f, 18f, 5f, dot(2)); box(6f, 26.5f, 18f, 3f, Colors.LINE); for (y in listOf(5.5f, 10.5f, 21f, 27f)) box(0f, y, 4f, 1.8f, Colors.LINE) }
+            DayStyle.LINE -> { box(3.2f, 2f, .8f, 27f, Colors.LINE); for ((i, y) in listOf(1f, 8f, 20f, 27f).withIndex()) box(1.6f, y, 4f, 4f, dot(i)); line(9f, 2f, 10f); box(9f, 7f, 15f, 9f, dot(1)); line(9f, 21f, 12f); line(9f, 28f, 9f) }
+            DayStyle.PARTS -> for (i in 0..2) { box(0f, i * 10.4f, 9f, 2f, Colors.INK); box(0f, 3.4f + i * 10.4f, 24f, 5.4f, Colors.LINE); box(1.6f, 4.8f + i * 10.4f, 2.6f, 2.6f, dot(i)); line(6.5f, 5.2f + i * 10.4f, 12f) }
+            DayStyle.STRIP -> { for (i in 0..6) box(i * 3.5f, 0f, 2.8f, 5f, if (i == 2) Colors.INK else Colors.LINE); for (i in 0..3) { box(0f, 9f + i * 6, 4f, 2f, Colors.LINE); box(6f, 8f + i * 6, 1.2f, 4.2f, dot(i)); line(9f, 9f + i * 6, 11f - i % 2 * 3) } }
+            DayStyle.NOW -> { box(0f, 0f, 24f, 12f, dot(1)); box(2f, 8f, 20f, 1.6f, Colors.PAPER); box(0f, 15f, 24f, 6f, Colors.LINE); box(1.6f, 16f, 1f, 4f, dot(2)); line(4.5f, 17.2f, 12f); line(0f, 24f, 15f); line(0f, 28f, 12f) }
+            DayStyle.CARDS -> { box(0f, 0f, 24f, 12f, dot(1)); box(0f, 13.4f, 11.4f, 8f, dot(0)); box(12.6f, 13.4f, 11.4f, 8f, dot(2)); box(0f, 22.8f, 11.4f, 8f, dot(3)); box(12.6f, 22.8f, 11.4f, 8f, dot(4)) }
         }
     }
 }

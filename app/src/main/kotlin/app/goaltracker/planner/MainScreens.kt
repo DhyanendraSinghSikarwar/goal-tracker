@@ -38,6 +38,8 @@ class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen
     private var before = emptySet<String>()
     private var done = emptySet<String>()
 
+    /** Goes to another day, as the arrows do. */
+    fun goTo(d: LocalDate) = go(java.time.temporal.ChronoUnit.DAYS.between(date, d))
     fun choose(slot: String) { open = slot; allSources = false; app.refresh() }
     /** True once, right after the person marked it. */
     fun justDone(slot: String) = slot in done && slot !in before
@@ -57,7 +59,7 @@ class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen
             if (style == DayStyle.FULL) timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
             else {
                 val rows = DayViews(this@TodayScreen, sessions).rows(style, enter != null)
-                rows.forEachIndexed { i, v -> add(v, if (i == 0) (if (childCount == 0) 0 else 14) else if (style == DayStyle.SHORT) 0 else if (style == DayStyle.CLOCK) 14 else 4) }
+                rows.forEachIndexed { i, v -> add(v, if (i == 0) (if (childCount == 0) 0 else 14) else if (style == DayStyle.SHORT) 0 else when (style) { DayStyle.CLOCK -> 14; DayStyle.LINE -> 0; DayStyle.SHORT, DayStyle.FOCUS, DayStyle.GRID -> 4; else -> 6 }) }
                 enter?.let { Motion.enter(rows, it) }
             }
             val lost = sessions.filter { it.at == null && it.status == null }

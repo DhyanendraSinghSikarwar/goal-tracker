@@ -53,15 +53,18 @@ in_browser() {
     adb shell am set-debug-app --persistent $chrome; adb shell "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
     adb shell appops set $chrome REQUEST_INSTALL_PACKAGES allow; adb shell pm grant $chrome android.permission.POST_NOTIFICATIONS || true
   fi
-  adb logcat -c; tap "Get it in the browser"; sleep 6; shot 9-browser
-  adb logcat -d | grep -F "act=android.intent.action.VIEW" | grep -oE "dat=[^ ]+" | head -2
-  adb logcat -d | grep -F "act=android.intent.action.VIEW" | grep -E "dat=http" > /dev/null || { echo "The browser didn't get the address."; exit 1; }
+  # Counted before and after, because Android 8 sometimes refuses to empty its log.
+  opened() { adb logcat -d | grep -F "act=android.intent.action.VIEW" | grep -E "dat=http" || true; }
+  local before; before=$(opened | wc -l)
+  tap "Get it in the browser"; sleep 6; shot 9-browser; opened | tail -1 | grep -oE "dat=[^ ]+" || true
+  [ "$(opened | wc -l)" -gt "$before" ] || { echo "The browser didn't get the address."; exit 1; }
   if [ -n "$chrome" ]; then
     # The words of the browser change from one version to the next.
     for i in $(seq 1 20); do
       if adb shell dumpsys package "$PKG" | grep "versionName=$1" > /dev/null; then break; fi
+      now=$(screen || true)
       for w in "Use without an account" "No thanks" "Got it" "Not now" "Download anyway" "Download" "Keep" "Open file" "Open" "Update" "Install"; do
-        if screen | grep -F "text=\"$w\"" > /dev/null; then tap "$w"; sleep 3; shot "9-browser-$i"; break; fi
+        if grep -F "text=\"$w\"" <<< "$now" > /dev/null; then tap "$w"; sleep 3; shot "9-browser-$i"; break; fi
       done
       sleep 2
     done

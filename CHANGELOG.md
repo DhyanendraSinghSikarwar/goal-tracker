@@ -2,6 +2,10 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.16 (28 Dec 2026)
+- Six more ways to see your day: a calmer full day, a day line, parts of the day, the week on top, a clearer now and next, and big cards
+- All eleven are under You, in "Day layout", in three groups with a small drawing of each. The one you use stays until you choose another
+
 ## 1.4.15 (28 Dec 2026)
 - Updates come through your browser now: tap "Get it in the browser", then open the file. The app can no longer install anything itself, because Google Play Protect blocked it for that
 - Did a session at another time? Tap the one that is planned, then "I did it already", and say when. Its place stays, and the next session comes there

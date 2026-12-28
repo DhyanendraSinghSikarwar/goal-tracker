@@ -12,12 +12,21 @@ enum class Accent(val label: String, val color: Int) {
 enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.9f), NORMAL("Normal", 1f), LARGE("Large", 1.15f) }
 
 /** How a day is laid out. What a session can do is the same in each one. */
-enum class DayStyle(val label: String, val about: String) {
-    FULL("Full day", "Everything in order: sessions, fixed hours and free time"),
+enum class DayStyle(val label: String, val about: String, val group: Group = Group.SHAPES) {
+    FULL("Full day", "Everything in order: sessions, fixed hours and free time", Group.WHOLE),
     SHORT("Short list", "One line for each session. A tap shows all of it"),
-    FOCUS("Now and next", "The session of the moment in large, the others below"),
+    FOCUS("Now and next", "The session of the moment in large, the others below", Group.NOW),
     GRID("Time grid", "As in a calendar: blocks as long as they take"),
     CLOCK("Day clock", "24 hours as a ring, and one session under it"),
+    CALM("Calm full day", "The full day without frames. What is over gets small", Group.WHOLE),
+    LINE("Day line", "One line through the day. What is over folds away", Group.WHOLE),
+    PARTS("Parts of the day", "Morning, afternoon and evening, with a circle to tick", Group.WHOLE),
+    STRIP("Week on top", "All seven days on top, and the day in a clear list", Group.WHOLE),
+    NOW("Now, next, later", "What is on, how long it has left, and what follows", Group.NOW),
+    CARDS("Cards", "Colored cards, the one of now in large", Group.NOW);
+
+    /** How the layouts are sorted where the person chooses one. */
+    enum class Group(val label: String) { WHOLE("The whole day"), NOW("Now first"), SHAPES("Shorter, or as a picture") }
 }
 
 /** How the app looks. It is saved with everything else. */
