@@ -40,9 +40,6 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
   - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
   - `Focus.kt`: the timer. It lives in its own preferences, not in `AppState`, and an alarm ends it. While it runs, the question of the schedule waits
-  - `JobScreens.kt` and `EveningScreen.kt`: job applications, and the questions of the evening. Their rules are in `core/Jobs.kt` and `core/Evenings.kt`, which also adds up the time of the timer. What the evenings show is a comparison, so its words never claim a cause
-  - `CardScreens.kt`: flashcards. Reading a file and the days a card comes back are in `core/Cards.kt`. A file whose first heading is "# Flashcards" is never read as a plan, whichever way it comes in (`CheckScreen.open`)
-  - `PhoneUse.kt`: the time in other apps, off until the person turns it on, with limits and warnings. The counting is in `core/Usage.kt`. **It has its own file and must never get into `AppState`, a backup, `Trouble` or a log.** There is no service: `Usage.nextLook` says when a limit can be passed at the earliest, and one alarm looks then. The alarm doesn't wake a sleeping phone
   - `NextWidget.kt`: the home screen widget. Its words come from `Glance.kt` in `core`. `res/layout` exists only for it
   - `HelpScreens.kt`: the first guide, the help page, and `Trouble`, which keeps where the app last failed. It never holds words from a plan. When something works in a new way, change the answers here too
   - `GoalForm.kt`: a goal without a file, and the list of all its sessions. Such goals share one plan with the source `BY_HAND`
