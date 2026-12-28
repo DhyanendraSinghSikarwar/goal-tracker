@@ -5,7 +5,9 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Your plan:** a public GitHub link, an uploaded `.md` file, or pasted text. The app reads a GitHub plan again when you tap, and shows what changed before it uses it. A new version of a plan keeps your progress and brings its new hours.
 - **Or no file at all:** type a goal in the app, with its days, time and topics.
 - **Your day:** sleep, office, travel, sessions, habits and free time, on one screen.
-- **Where to practise:** a plan can name a page, a file or a book for each session. A tap opens it, from the day, the session or the alert.
+- **Five layouts for a day:** everything in order, a short list that opens at a tap, the session of now and what comes next, a time grid, or a clock of 24 hours. "Change the layout" is under the day.
+- **Where to do it:** a plan can name the place of each session, such as a course page, a folder or a tutor, and what to practise from. A tap opens it, from the day, the session or the alert.
+- **Public holidays:** a holiday has the hours and sessions of your weekend, and finish dates move along without counting as late. The app knows the holidays of Telangana and the national days of India. Any day can be made a holiday, or stop being one.
 - **After a session:** the app asks whether you finished the topic, and asks again until you answer: completed, continue next time, missed, or the short version. A session that isn't finished goes on in the next place of its goal, the later ones move by one, and so does the finish date.
 - **Timer:** starts from a session or its alert, goes on when the app is closed, and asks at the end whether you finished.
 - **Notes:** write where you stopped. The app shows it the next time.
@@ -18,6 +20,7 @@ An Android app that turns a plan file into a day with set times. It alerts you b
 - **Home screen:** a widget with the session that is on or comes next.
 - **Finish dates:** for each goal, at the plan's pace and at your real pace.
 - **When the plan changes:** tap any session, on any day. "I can't do this one" sends the class to the next session of its goal, "I need one more session" repeats it there, and the later ones move by one. Or do two classes in one session, pick another time, or swap two sessions. A class without an answer moves by itself.
+- **When a session takes longer:** set its real times. If it runs into the next one, the app asks what to do with that: use the time that is left and add a session for the rest, do all of it later, or leave it out that day. The finish dates move along.
 - **Other changes:** extra classes, an appointment, a day off, another time. The app shows which dates move before you save.
 
 It has no account and no server. Progress stays on the phone. The app can save a copy by itself each day, in a folder you choose, and keeps the last 7 days. It reads public GitHub repos without a login and never writes to them.

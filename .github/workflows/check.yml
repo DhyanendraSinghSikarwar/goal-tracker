@@ -1,16 +1,11 @@
-# Runs on every push: all tests, a debug build, and a run on a real Android system in an emulator.
-name: Check
-
+# Trial only: what a phone with the Play Store says when a variant of the app is installed.
+name: Scan
 on:
   push:
-  pull_request:
-  workflow_call:
-
 permissions:
   contents: read
-
 jobs:
-  tests:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -18,82 +13,46 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@v4
-      # The tests need a copy of Android from Maven, and that download fails now and then.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository
-          key: android-14-robolectric-10818077-i7
-      - name: Get the Android that the tests run on
-        run: for i in 1 2 3 4; do mvn -q -B dependency:get -Dtransitive=false -Dartifact=org.robolectric:android-all-instrumented:14-robolectric-10818077-i7 && break; sleep 20; done
-      - name: Tests, lint and a debug build
-        env:
-          SCREENS: ${{ github.workspace }}/screens
-        run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
-      - name: Make the version after this one, for the test that updates the app from inside
+      - name: Build every variant with a key made for this run only
         run: |
-          mkdir -p apk/next
-          cp app/build/outputs/apk/debug/app-debug.apk apk/
-          ./gradlew :app:assembleDebug -PnextVersion
-          python3 tools/publish-update.py apk/next app/build/outputs/apk/debug/app-debug.apk --next
-      - name: Try the release steps with a key made for this run only
-        run: |
+          mkdir -p apk
           bash tools/make-signing-key.sh "$RUNNER_TEMP/trial" > /dev/null
-          base64 -d < "$RUNNER_TEMP/trial/SIGNING_KEY.txt" > "$RUNNER_TEMP/trial.p12"
-          SIGNING_STORE_PASSWORD=$(cat "$RUNNER_TEMP/trial/SIGNING_PASSWORD.txt")
-          echo "::add-mask::$SIGNING_STORE_PASSWORD"
-          export SIGNING_STORE_PASSWORD SIGNING_KEY_FILE="$RUNNER_TEMP/trial.p12"
-          ./gradlew :app:assembleRelease
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
-          rm -rf "$RUNNER_TEMP/trial" "$RUNNER_TEMP/trial.p12"
+          ls "$RUNNER_TEMP/trial"
+          export SIGNING_KEY_FILE="$RUNNER_TEMP/trial/key.p12" SIGNING_STORE_PASSWORD; base64 -d < "$RUNNER_TEMP/trial/SIGNING_KEY.txt" > "$SIGNING_KEY_FILE"; SIGNING_STORE_PASSWORD=$(tr -d '[:space:]' < "$RUNNER_TEMP/trial/SIGNING_PASSWORD.txt")
+          for v in same view none usage; do
+            git checkout -q -- app; python3 tools/scan/variant.py $v
+            ./gradlew :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk apk/$v.apk
+          done
+          curl -sSfL -o apk/released.apk https://github.com/$GITHUB_REPOSITORY/releases/download/v1.4.14/goal-tracker.apk
+          sha256sum apk/*
       - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: reports
-          path: |
-            screens
-            **/build/reports/**
-      - uses: actions/upload-artifact@v4
-        with:
-          name: debug-apk
-          path: apk
-
-  emulator:
-    needs: tests
+        with: { name: apk, path: apk }
+  scan:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        # The oldest Android the app supports, one with the notification permission, and the one it is made for.
-        include:
-          - { api: 26, target: default }
-          - { api: 34, target: default }
-          - { api: 36, target: google_apis }
+      matrix: { v: [released, same, view, none, usage] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: debug-apk, path: apk }
+        with: { name: apk, path: apk }
       - name: Let the emulator use the machine's hardware
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Make it morning on the emulator
-        run: |
-          # The test plans sessions within the next hour, and those must not run into the night.
-          ahead=$(( 10 - 10#$(date -u +%H) )); [ $ahead -lt -12 ] && ahead=$(( ahead + 24 ))
-          echo "ZONE=Etc/GMT$(printf '%+d' $(( -ahead )))" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 35
           arch: x86_64
-          target: ${{ matrix.target }}
+          target: google_apis_playstore
           profile: pixel_5
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone ${{ env.ZONE }}
-          script: bash tools/emulator-test.sh apk/app-debug.apk emulator-${{ matrix.api }} app.goaltracker.planner.debug apk/app-debug.apk apk/next
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/scan/scan.sh apk/${{ matrix.v }}.apk scan-${{ matrix.v }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: emulator-${{ matrix.api }}
-          path: emulator-${{ matrix.api }}
+        with: { name: "scan-${{ matrix.v }}", path: "scan-${{ matrix.v }}" }

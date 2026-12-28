@@ -6,3 +6,7 @@ pluginManagement {
 }
 dependencyResolutionManagement { repositories { mavenCentral() } }
 rootProject.name = "local-check"
+
+// The real build has core as a module of its own. The compiler is stricter across modules, so it is one here too.
+include("core")
+project(":core").projectDir = file("../../core")

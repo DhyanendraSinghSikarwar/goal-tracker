@@ -303,6 +303,7 @@ class HoursScreen(app: MainActivity, private val first: Boolean) : Screen(app) {
             if (first) add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
             if (first) add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
             add(toggle("Short tests that come back", s.shortTests) { on -> set { it.copy(shortTests = on) } }, 8)
+            add(setting("Public holidays", s.calendar?.label ?: "None") { app.show(HolidaysScreen(app)) }, 18)
             add(heading("Days off"), 18)
             for (d in s.daysOff.filter { it >= today }.sorted()) add(row(text(Words.dateLong(d)).grow(), pill("Remove") { set { it.copy(daysOff = it.daysOff - d) } }).box(Colors.PALE, 14).pad(16, 4), 8)
             add(second("Add a day off") { ui.pickDate(today, today) { d -> set { it.copy(daysOff = it.daysOff + d) } } }, 8)

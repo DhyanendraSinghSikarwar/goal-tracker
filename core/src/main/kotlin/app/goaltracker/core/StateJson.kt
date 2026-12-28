@@ -28,17 +28,18 @@ object StateJson {
         put("skips", arr(s.skips.values) { k -> obj("slot" to k.slot, "date" to k.date.toString()) })
         put("joins", arr(s.joins.values) { j -> obj("slot" to j.slot, "add" to j.add) })
         put("again", arr(s.again) { a -> obj("goal" to a.goalId, "number" to a.number, "title" to a.title, "rounds" to a.rounds) })
-        put("moves", arr(s.moves.values) { m -> obj("slot" to m.slot, "date" to m.date.toString(), "at" to m.at, "length" to m.length) })
+        put("moves", arr(s.moves.values) { m -> obj("slot" to m.slot, "date" to m.date.toString(), "at" to m.at, "length" to m.length, "exact" to if (m.exact) true else null) })
         put("extras", arr(s.extras) { x -> obj("id" to x.id, "goal" to x.goalId, "date" to x.date.toString(), "at" to x.at) })
         put("events", arr(s.events) { e -> obj("id" to e.id, "name" to e.name, "date" to e.date.toString(), "from" to e.from, "to" to e.to) })
         put("tests", arr(s.tests) { t -> obj("goal" to t.goalId, "number" to t.number, "title" to t.title, "date" to t.date.toString(), "done" to t.done) })
         put("notes", arr(s.notes) { n -> obj("goal" to n.goalId, "number" to n.number, "title" to n.title, "date" to n.date.toString(), "text" to n.text) })
         put("todos", arr(s.todos) { t -> obj("id" to t.id, "text" to t.text, "date" to t.date.toString(), "done" to t.done?.toString()) })
         put("profile", obj("name" to s.profile.name, "goal" to s.profile.goal, "date" to s.profile.date?.toString(), "picture" to s.profile.picture))
-        put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name))
+        put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name, "day" to s.look.day.name))
         put("settings", s.settings.let { x ->
             obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
                 "quietFrom" to x.quiet?.from, "quietTo" to x.quiet?.to, "weekStart" to x.weekStart.name, "clock24" to x.clock24, "morning" to x.morning,
+                "calendar" to x.calendar?.name, "ownHolidays" to arr(x.ownHolidays.toSortedMap().entries, ::holiday), "notHolidays" to JSONArray(x.notHolidays.sorted().map { it.toString() }), "holidayAs" to x.holidayAs.name,
                 "daysOff" to JSONArray(x.daysOff.map { it.toString() }),
                 "fixed" to arr(x.fixed, ::block))
         })
@@ -64,7 +65,7 @@ object StateJson {
             Mark(it.getString("slot"), it.getInt("goal"), it.date("date")!!, Status.valueOf(it.getString("status")), it.int("number"), it.str("title"), it.int("at"), it.getInt("length"), it.optBoolean("extra", false),
                 it.list("more") { c -> Numbered(c.getInt("number"), c.str("title")) })
         }.associateBy { it.slot },
-        moves = o.list("moves") { Move(it.getString("slot"), it.date("date")!!, it.int("at"), it.int("length")) }.associateBy { it.slot },
+        moves = o.list("moves") { Move(it.getString("slot"), it.date("date")!!, it.int("at"), it.int("length"), it.optBoolean("exact")) }.associateBy { it.slot },
         skips = o.list("skips") { Skip(it.getString("slot"), it.date("date")!!) }.associateBy { it.slot },
         joins = o.list("joins") { Join(it.getString("slot"), it.optInt("add", 0)) }.associateBy { it.slot },
         again = o.list("again") { Again(it.getInt("goal"), it.getInt("number"), it.str("title"), it.optInt("rounds", 1)) },
@@ -78,10 +79,11 @@ object StateJson {
             Settings(Range(x.optInt("sleepFrom", d.sleep.from), x.optInt("sleepTo", d.sleep.to)),
                 x.list("fixed", ::readBlock),
                 x.strings("daysOff").map(LocalDate::parse).toSet(), x.optInt("free", d.freeMinutes), x.optInt("alert", d.alertMinutes), x.optBoolean("askAfter", true), x.optBoolean("tests", true),
-                x.int("quietFrom")?.let { f -> x.int("quietTo")?.let { Range(f, it) } }, x.str("weekStart")?.let(DayOfWeek::valueOf) ?: d.weekStart, x.optBoolean("clock24", false), x.int("morning"))
+                x.int("quietFrom")?.let { f -> x.int("quietTo")?.let { Range(f, it) } }, x.str("weekStart")?.let(DayOfWeek::valueOf) ?: d.weekStart, x.optBoolean("clock24", false), x.int("morning"),
+                x.str("calendar")?.let { pick(it, HolidayCalendar.NONE) }, readHolidays(x, "ownHolidays"), x.strings("notHolidays").map(LocalDate::parse).toSet(), pick(x.str("holidayAs"), d.holidayAs))
         } ?: Settings(),
         profile = o.optJSONObject("profile")?.let { Profile(it.optString("name"), it.optString("goal"), it.date("date"), it.str("picture")) } ?: Profile(),
-        look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL)) } ?: Look(),
+        look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL), pick(x.str("day"), DayStyle.FULL)) } ?: Look(),
         setUp = o.optBoolean("setUp", false),
         nextId = o.optInt("nextId", 1),
     )
@@ -94,24 +96,34 @@ object StateJson {
         "atByDay" to JSONObject().apply { s.atByDay.forEach { (d, t) -> put(d.name, t) } }, "part" to s.part.name, "start" to s.start?.toString(), "deadline" to s.deadline?.toString(),
         "milestone" to s.milestone, "backup" to s.backup?.let { obj("text" to it.text, "length" to it.length, "at" to it.at) },
         "titles" to JSONArray(s.titles), "done" to JSONArray(s.doneAlready.sorted()),
-        "sources" to if (s.sources.isEmpty()) null else JSONObject().apply { s.sources.forEach { (n, l) -> put("$n", arr(l) { obj("name" to it.name, "url" to it.url) }) } },
+        "sources" to sources(s.sources), "places" to sources(s.places),
+        "extra" to s.extra?.let { x -> obj("until" to x.until.toString(), "at" to JSONObject().apply { x.at.forEach { (d, t) -> put(d.name, t) } }) },
     )
+
+    private fun sources(m: Map<Int, List<Source>>) = if (m.isEmpty()) null else JSONObject().apply { m.forEach { (n, l) -> put("$n", arr(l) { obj("name" to it.name, "url" to it.url) }) } }
+    private fun readSources(o: JSONObject?): Map<Int, List<Source>> = o?.let { x -> x.keys().asSequence().associate { n -> n.toInt() to x.list(n) { Source(it.getString("name"), it.str("url")) } } }.orEmpty()
 
     private fun readSpec(o: JSONObject) = GoalSpec(
         o.getString("name"), GoalKind.valueOf(o.getString("kind")), o.int("total"), o.int("length"), if (o.has("days")) readDays(o.strings("days")) else null, o.int("perWeek"), o.int("at"),
         o.optJSONObject("atByDay")?.let { t -> t.keys().asSequence().associate { DayOfWeek.valueOf(it) to t.getInt(it) } }.orEmpty(), DayPart.valueOf(o.optString("part", "ANY")),
         o.date("start"), o.date("deadline"), o.str("milestone"), o.optJSONObject("backup")?.let { Backup(it.getString("text"), it.getInt("length"), it.int("at")) },
         o.strings("titles"), o.optJSONArray("done")?.let { a -> (0 until a.length()).map(a::getInt).toSet() }.orEmpty(),
-        o.optJSONObject("sources")?.let { x -> x.keys().asSequence().associate { n -> n.toInt() to x.list(n) { Source(it.getString("name"), it.str("url")) } } }.orEmpty(),
+        readSources(o.optJSONObject("sources")), readSources(o.optJSONObject("places")),
+        o.optJSONObject("extra")?.let { x -> ExtraTimes(x.getJSONObject("at").let { t -> t.keys().asSequence().associate { DayOfWeek.valueOf(it) to t.getInt(it) } }, x.date("until")!!) },
     )
 
     private fun day(d: ParsedDay) = obj("sleepFrom" to d.sleep?.from, "sleepTo" to d.sleep?.to, "free" to d.freeMinutes, "alert" to d.alertMinutes,
-        "daysOff" to JSONArray(d.daysOff.map { it.toString() }), "fixed" to arr(d.fixed, ::block))
+        "daysOff" to JSONArray(d.daysOff.map { it.toString() }), "fixed" to arr(d.fixed, ::block),
+        "calendar" to d.calendar?.name, "holidays" to arr(d.holidays.toSortedMap().entries, ::holiday), "holidayAs" to d.holidayAs?.name)
+
+    private fun holiday(e: Map.Entry<LocalDate, String>) = obj("date" to e.key.toString(), "name" to e.value)
+    private fun readHolidays(o: JSONObject, k: String): Map<LocalDate, String> = o.list(k) { it.date("date")!! to it.optString("name", "Holiday") }.toMap()
 
     private fun readDay(o: JSONObject): ParsedDay {
         val from = o.int("sleepFrom")
         val to = o.int("sleepTo")
-        return ParsedDay(if (from == null || to == null) null else Range(from, to), o.list("fixed", ::readBlock), o.strings("daysOff").map(LocalDate::parse), o.int("free"), o.int("alert"))
+        return ParsedDay(if (from == null || to == null) null else Range(from, to), o.list("fixed", ::readBlock), o.strings("daysOff").map(LocalDate::parse), o.int("free"), o.int("alert"),
+            o.str("calendar")?.let { pick(it, HolidayCalendar.NONE) }, readHolidays(o, "holidays"), o.str("holidayAs")?.let(DayOfWeek::valueOf))
     }
 
     private fun block(b: FixedBlock) = obj("name" to b.name, "days" to days(b.days), "from" to b.from, "to" to b.to)

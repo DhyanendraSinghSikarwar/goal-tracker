@@ -54,13 +54,15 @@ class YouScreen(app: MainActivity) : Screen(app) {
 
             add(heading("Your day"), 24)
             add(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, 8)
+            add(setting("Holidays", s.calendar?.label ?: "None") { app.show(HolidaysScreen(app)) }, 8)
             add(label("First day of the week"), 14)
             add(choice(listOf(DayOfWeek.MONDAY to "Mon", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun"), s.weekStart) { d -> set { it.copy(weekStart = d) } }, 6)
             add(label("Clock"), 14)
             add(choice(listOf(false to "6:30 PM", true to "18:30"), s.clock24) { on -> set { it.copy(clock24 = on) } }, 6)
 
             add(heading("Look"), 24)
-            add(label("Theme"), 8)
+            add(setting("Day layout", state.look.day.label) { Sheets.layouts(app) }, 8)
+            add(label("Theme"), 14)
             fun look(change: (Look) -> Look) = app.change(null) { it.copy(look = change(it.look)) }
             add(choice(listOf(Theme.PHONE to "As my phone", Theme.LIGHT to "Light", Theme.DARK to "Dark"), state.look.theme) { t -> look { it.copy(theme = t) } }, 6)
             add(label("Colour"), 14)

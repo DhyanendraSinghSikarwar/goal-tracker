@@ -23,7 +23,7 @@ class ParserTest {
         assertEquals(3, course.perWeek); assertNull(course.days); assertEquals(DayPart.EVENING, course.part)
         assertEquals(GoalKind.HABIT, walk.kind); assertNull(walk.total)
         assertEquals(ParsedDay(Range(1350, 390), listOf(FixedBlock("College", setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), 540, 960),
-            FixedBlock("Travel", setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), 510, 540)), listOf(LocalDate.of(2027, 1, 1)), 120, 10), p.day)
+            FixedBlock("Travel", setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), 510, 540)), listOf(LocalDate.of(2027, 1, 1)), 120, 10, HolidayCalendar.TELANGANA, emptyMap(), SATURDAY), p.day)
     }
 
     @Test fun `a session says where to practise from`() {

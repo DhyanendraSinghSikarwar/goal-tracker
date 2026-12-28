@@ -22,10 +22,12 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Actions.kt`: every change a person can make, as a function from one `AppState` to the next
   - Class numbers aren't tied to days: `Planner` gives the open classes (`AppState.openNumbers`) to the places from today on. So a class that isn't taken moves by itself. `Skip` is a place that can't be used, `Again` a class that needs more sessions, `Join` more classes in one place
   - A session marked `PART` ("Not finished") takes the goal's next place with the same number, so everything after it moves by one. It is no miss and doesn't count for the pace
+  - `Actions.retime` gives a session its real times (`Move.exact`: the day is built around them, even over fixed hours), and says which open sessions it runs into, with the choices for each. "Not finished" uses up a session that was already added for the same class (`openNumbers`)
   - When a session is over, the alert asks "Did you finish this topic?", and Today asks again until there is an answer (`Planner.waiting`). No answer changes nothing
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
-  - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
+  - `Source`: something to open. `GoalSpec.sources` holds what to practise from by session number in the file, and 0 stands for every session. `GoalSpec.places` holds where it is done in the same way, but a session with its own place doesn't show the one under 0
+  - `Holidays.kt`: the lists of public holidays. **Every year, when Telangana publishes the general holidays for the next year (usually in November or December), add them there**, check the weekday of every date and raise the version. Code that asks for a weekday must use `Settings.weekday(date)`, which gives the weekend day for a holiday, and never `date.dayOfWeek`. A change of holidays goes through `Actions.holidays`, so that nobody counts as late because of one
   - `Updates.kt`: the list of published versions, and which one to offer
   - `Planner.week`, `behind` and `find`: the look back and the search
   - `Todo`: small things without a time. `AppState.todosOn` moves what isn't done to today
@@ -43,6 +45,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `GoalForm.kt`: a goal without a file, and the list of all its sessions. Such goals share one plan with the source `BY_HAND`
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
+  - `DayViews.kt`: the four layouts of a day beside the full one (`DayStyle` in `Palette.kt`), and `Motion`, every movement in the app. Each layout must lead to all of a session: its answer, its sheet, its places and its sources. Movement goes through `Motion`, which stands still when animations are off on the phone. `Motion.still` is for the tests
 - `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.
 
 To add something a person can do: write it in `Actions.kt` with a test, then add a screen that shows the moved dates before saving (`Sheets.kt` has the pattern) and saves through `app.change(...)`, which gives an Undo.

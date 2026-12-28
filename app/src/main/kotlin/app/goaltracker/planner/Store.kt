@@ -3,11 +3,13 @@ package app.goaltracker.planner
 import android.app.Application
 import android.content.Context
 import android.util.AtomicFile
+import app.goaltracker.core.Actions
 import app.goaltracker.core.AppState
 import app.goaltracker.core.StateJson
 import app.goaltracker.core.Words
 import java.io.File
 import java.io.FileNotFoundException
+import java.time.LocalDate
 
 class App : Application() {
     override fun onCreate() {
@@ -54,7 +56,7 @@ object Store {
     private fun load(app: Context): AppState {
         val file = AtomicFile(File(app.filesDir, FILE))
         val text = try { file.readFully().decodeToString() } catch (_: FileNotFoundException) { return AppState() }
-        return try { StateJson.read(text) } catch (_: IllegalArgumentException) {
+        return try { Actions.adoptHolidays(StateJson.read(text), LocalDate.now()) } catch (_: IllegalArgumentException) {
             damaged = File(app.filesDir, "state-damaged-${System.currentTimeMillis()}.json").also { it.writeText(text) }
             AppState()
         }

@@ -121,6 +121,7 @@ class Ui(val context: Context) {
         views.filterNotNull().forEach { add(it, gap) }
     }
 
+    fun <T : View> T.fit(): T = apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
     fun <T : View> T.grow(): T = apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
     fun <T : View> T.top(gap: Int): T = apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).also { it.topMargin = dp(gap) } }
     fun <T : View> T.pad(h: Int, v: Int): T = apply { setPadding(dp(h), dp(v), dp(h), dp(v)) }

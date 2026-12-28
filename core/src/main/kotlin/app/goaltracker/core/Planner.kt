@@ -32,6 +32,7 @@ data class Session(
     val topics: List<String> get() = listOfNotNull(title) + more.mapNotNull { it.title }
     val topic: String? get() = topics.joinToString(" + ").ifEmpty { null }
     val sources: List<Source> get() = if (number == null) goal.spec.sourcesOf(null) else numbers.flatMap { goal.spec.sourcesOf(it) }.distinct()
+    val places: List<Source> get() = if (number == null) goal.spec.placesOf(null) else numbers.flatMap { goal.spec.placesOf(it) }.distinct()
 }
 
 data class Forecast(
@@ -93,16 +94,19 @@ class Planner(val state: AppState, val today: LocalDate) {
     /** The unmarked places a goal has on a date, before they get a time. */
     private fun slotsOn(g: Goal, date: LocalDate): List<Slot> = buildList {
         val id = "${g.id}|$date"
-        fun put(slot: String, at: Int?, length: Int, extra: Boolean) {
-            if (slot !in state.skips) add(Slot(slot, g.id, date, at, g.spec.part, length, extra, if (g.isHabit) 1 else state.classesIn(slot)))
+        fun put(slot: String, at: Int?, length: Int, extra: Boolean, exact: Boolean = false) {
+            if (slot !in state.skips) add(Slot(slot, g.id, date, at, g.spec.part, length, extra, if (g.isHabit) 1 else state.classesIn(slot), exact && at != null))
         }
-        if (isRegular(g, date) && id !in state.moves) put(id, g.timeOn(date.dayOfWeek), g.length, false)
-        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) put(m.slot, m.at, m.length ?: g.length, 'x' in m.slot)
+        if (isRegular(g, date) && id !in state.moves) put(id, g.timeOn(state.settings.weekday(date)), g.length, false)
+        g.spec.extra?.at?.get(state.settings.weekday(date))?.let { at -> if (g.onItsWay(date) && date <= g.spec.extra.until && "$id|x" !in state.moves) put("$id|x", at, g.length, true) }
+        for (m in movesByDate[date].orEmpty()) if (m.slot.startsWith("${g.id}|")) put(m.slot, m.at, m.length ?: g.length, 'x' in m.slot, m.exact)
         for (x in state.extras) if (x.goalId == g.id && x.date == date && x.slot !in state.moves) put(x.slot, x.at, g.length, true)
     }
 
     private fun isRegular(g: Goal, date: LocalDate) =
-        date >= g.since && (g.spec.start == null || date >= g.spec.start) && date.dayOfWeek in g.days && date !in state.settings.daysOff
+        g.onItsWay(date) && state.settings.weekday(date) in g.days
+
+    private fun Goal.onItsWay(date: LocalDate) = date >= since && (spec.start == null || date >= spec.start) && date !in state.settings.daysOff
 
     private fun walk() {
         val undone = active.associate { g -> g.id to ArrayDeque(state.openNumbers(g)) }
@@ -260,7 +264,7 @@ class Planner(val state: AppState, val today: LocalDate) {
             if (d > target || d in state.settings.daysOff) continue
             val here = sessionsOn(d)
             val busy = layout.busy(d) + here.mapNotNull { s -> s.at?.let { DayLayout.Busy(it, it + s.length, "", DayLayout.Kind.SESSION) } }
-            val at = layout.free(busy, goal.length, DayPart.ANY.let { if (d.dayOfWeek >= DayOfWeek.SATURDAY) DayPart.AFTERNOON else it }) ?: continue
+            val at = layout.free(busy, goal.length, DayPart.ANY.let { if (state.settings.weekday(d) >= DayOfWeek.SATURDAY) DayPart.AFTERNOON else it }) ?: continue
             options += Option(d, at, here.any { it.goal.id == goal.id }, DayLayout.DAY - DayLayout.merge(busy).sumOf { it.to - it.from })
         }
         val week = options.filter { it.date <= today.plusDays(7) }
@@ -353,13 +357,13 @@ class Planner(val state: AppState, val today: LocalDate) {
                 var missed = 0
                 for (n in 1L..28L) {
                     val d = today.minusDays(n)
-                    if (d.dayOfWeek != day || d < g.since) continue
+                    if (state.settings.weekday(d) != day || d < g.since) continue
                     val s = sessionsOn(d).firstOrNull { it.goal.id == g.id && !it.extra } ?: continue
                     planned++
                     if (s.status != Status.DONE && s.status != Status.PART) missed++
                 }
                 if (missed < 2 || missed * 2 < planned) continue
-                val next = (1L..7L).map { today.plusDays(it) }.filter { it.dayOfWeek !in g.days && it !in state.settings.daysOff }
+                val next = (1L..7L).map { today.plusDays(it) }.filter { it.dayOfWeek !in g.days && it !in state.settings.daysOff && state.settings.holiday(it) == null }
                 val to = next.mapNotNull { d ->
                     val busy = layout.busy(d) + sessionsOn(d).mapNotNull { s -> s.at?.let { DayLayout.Busy(it, it + s.length, "", DayLayout.Kind.SESSION) } }
                     layout.free(busy, g.length, DayPart.ANY)?.let { Triple(d.dayOfWeek, it, DayLayout.merge(busy).sumOf { b -> b.to - b.from }) }

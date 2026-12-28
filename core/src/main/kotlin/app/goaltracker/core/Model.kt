@@ -13,6 +13,9 @@ data class Backup(val text: String, val length: Int, val at: Int?)
 /** Where to practise or learn from: words, and a web address when there is one to open. */
 data class Source(val name: String, val url: String? = null)
 
+/** More sessions a week for a while, on top of the usual days: "Sat 11 AM, Sun 10 AM until 12 Jan 2027". */
+data class ExtraTimes(val at: Map<DayOfWeek, Int>, val until: LocalDate)
+
 /** One goal as a plan file (or the person) describes it. */
 data class GoalSpec(
     val name: String,
@@ -35,7 +38,12 @@ data class GoalSpec(
     val doneAlready: Set<Int> = emptySet(),
     /** Where to practise from, by session number. Under 0 is what holds for every session. */
     val sources: Map<Int, List<Source>> = emptyMap(),
+    /** Where a session is done: a repo and its file, a tutor, a room. By session number, and under 0 for all that have none of their own. */
+    val places: Map<Int, List<Source>> = emptyMap(),
+    val extra: ExtraTimes? = null,
 ) {
+    fun placesOf(number: Int?): List<Source> = (number?.let { places[it] } ?: places[0]).orEmpty()
+
     fun sourcesOf(number: Int?): List<Source> = (number?.let { sources[it] }.orEmpty() + sources[0].orEmpty()).distinct()
 
     val key: String get() = PlanParser.keyFor(name)
@@ -75,8 +83,24 @@ data class Settings(
     val clock24: Boolean = false,
     /** When the plan of the day comes as an alert. Null when it doesn't. */
     val morning: Int? = null,
+    /** The list of public holidays in use. Null in a save from before the app knew holidays, see [Actions.adoptHolidays]. */
+    val calendar: HolidayCalendar? = HolidayCalendar.TELANGANA,
+    /** Holidays the person or a plan file added, with their names. */
+    val ownHolidays: Map<LocalDate, String> = emptyMap(),
+    /** Days of the list on which the person works. */
+    val notHolidays: Set<LocalDate> = emptySet(),
+    /** The day of the weekend whose sessions and hours a holiday takes over. */
+    val holidayAs: DayOfWeek = DayOfWeek.SATURDAY,
 ) {
     fun quietAt(minute: Int): Boolean = quiet?.let { if (it.from <= it.to) minute in it.from until it.to else minute >= it.from || minute < it.to } == true
+
+    fun holiday(date: LocalDate): Holiday? = ownHolidays[date]?.let { Holiday(date, it) } ?: if (date in notHolidays) null else Holidays.on(calendar, date)
+
+    /** The day whose plan [date] follows: its own weekday, or a day of the weekend when it is a holiday. */
+    fun weekday(date: LocalDate): DayOfWeek = date.dayOfWeek.let { d -> if (d < DayOfWeek.SATURDAY && holiday(date) != null) holidayAs else d }
+
+    /** Holidays from [from] up to and including [to], in order. */
+    fun holidays(from: LocalDate, to: LocalDate): List<Holiday> = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.mapNotNull(::holiday).toList()
 
     /** The first day of the week that [date] is in. */
     fun weekOf(date: LocalDate): LocalDate = date.minusDays(Math.floorMod(date.dayOfWeek.value - weekStart.value, 7).toLong())
@@ -158,8 +182,8 @@ data class Again(val goalId: Int, val number: Int, val title: String?, val round
 /** [add] more classes in one session. */
 data class Join(val slot: String, val add: Int)
 
-/** One session moved by hand to another date or time. */
-data class Move(val slot: String, val date: LocalDate, val at: Int?, val length: Int? = null)
+/** One session moved by hand to another date or time. [exact] means these are its real times: the day is built around them. */
+data class Move(val slot: String, val date: LocalDate, val at: Int?, val length: Int? = null, val exact: Boolean = false)
 
 /** One session added to catch up. It uses the next session of the goal and doesn't make the goal longer. */
 data class Extra(val id: Int, val goalId: Int, val date: LocalDate, val at: Int?) {
@@ -209,8 +233,14 @@ data class AppState(
     /** The classes still to do, in order. One that needs more sessions is in it more than once. */
     fun openNumbers(goal: Goal): List<Int> {
         if (goal.isHabit) return emptyList()
-        val did = marks.values.filter { it.goalId == goal.id && it.status == Status.DONE }.flatMap { m -> m.classes.map { it.number } }.groupingBy { it }.eachCount()
-        return (1..goal.total).flatMap { n -> List(maxOf(0, rounds(goal.id, n) - maxOf(did[n] ?: 0, if (n in goal.spec.doneAlready) 1 else 0))) { n } }
+        val of = marks.values.filter { it.goalId == goal.id && (it.status == Status.DONE || it.status == Status.PART) }.sortedWith(compareBy({ it.date }, { it.at ?: 0 })).flatMap { m -> m.classes.map { it.number to m.status } }.groupBy({ it.first }, { it.second })
+        return (1..goal.total).flatMap { n ->
+            val said = of[n].orEmpty()
+            val rounds = rounds(goal.id, n)
+            val left = rounds - maxOf(said.count { it == Status.DONE }, if (n in goal.spec.doneAlready) 1 else 0)
+            // "Not finished" goes on in the session that is planned for it already, when there is one.
+            List(if (rounds == 1) maxOf(0, left) else maxOf(if (said.lastOrNull() == Status.PART) 1 else 0, left - minOf(rounds - 1, said.count { it == Status.PART }))) { n }
+        }
     }
 
     /** Session numbers that are done, from the plan and from marks. */

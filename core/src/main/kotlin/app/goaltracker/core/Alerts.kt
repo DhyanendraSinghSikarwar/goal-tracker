@@ -65,8 +65,8 @@ object Alerts {
         return "Today: ${count.joinToString(" and ")}" to (open.map { "${Words.time(it.at!!)} ${label(it)}" } + todos.map { it.text }).joinToString("\n")
     }
 
-    /** "Two Sum and 2 more", or null when the plan doesn't say where to practise. */
-    fun where(s: Session): String? = s.sources.takeIf { it.isNotEmpty() }?.let { it.first().name + if (it.size > 1) ", and ${it.size - 1} more" else "" }
+    /** Where to do it. When the plan names no place, what to practise from: "Two Sum, and 2 more". Null when it says neither. */
+    fun where(s: Session): String? = s.places.takeIf { it.isNotEmpty() }?.joinToString("; ") { it.name } ?: s.sources.takeIf { it.isNotEmpty() }?.let { it.first().name + if (it.size > 1) ", and ${it.size - 1} more" else "" }
 
     /** Asked when the time of a session is over, and again in the app until there is an answer. */
     fun question(s: Session): String = if (s.goal.isHabit) "Did you do ${s.goal.spec.name}?" else if (s.classes > 1) "Did you finish these topics?" else "Did you finish this topic?"

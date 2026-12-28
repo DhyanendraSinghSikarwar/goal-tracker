@@ -6,6 +6,7 @@ val runtimeJar: Configuration by configurations.creating
 val runtimeJar2: Configuration by configurations.creating
 
 dependencies {
+    implementation(project(":core"))
     compileOnly("org.robolectric:android-all:$android")
     testImplementation("org.robolectric:android-all:$android")
     testImplementation("junit:junit:4.13.2")
@@ -18,7 +19,7 @@ dependencies {
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
-    sourceSets["main"].kotlin.srcDirs("$root/core/src/main/kotlin", "$root/app/src/main/kotlin")
+    sourceSets["main"].kotlin.srcDirs("$root/app/src/main/kotlin")
     sourceSets["test"].kotlin.srcDirs("$root/app/src/test/kotlin")
 }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
