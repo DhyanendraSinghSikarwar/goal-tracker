@@ -64,7 +64,7 @@ class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen
             for (s in lost) add(row(dot(Colors.of(s.goal, state.goals).dot), column(text("${s.goal.spec.name} doesn’t fit today", 16f, Weight.BOLD), note(s.shiftedFor?.let { "$it takes its time, and nothing else is free. It moves to the end." } ?: "No free time is left. It moves to the end."), gap = 2).grow())
                 .box(Colors.ROSE, 14).pad(14, 12).tap { Sheets.session(app, s) }, 8)
             if (sessions.isEmpty()) add(note(if (date in state.settings.daysOff) "A day off. Nothing is planned." else "No sessions on this day."), 12)
-            val more = listOf("Something came up" to { Sheets.cameUp(app, date) }, "Add something to do" to { Sheets.todo(app, null, date) }, "Change the layout" to { Sheets.layouts(app) })
+            val more = listOf("Something came up" to { Sheets.cameUp(app, date) }, "Add something to do" to { Sheets.todo(app, null, date) })
             if (style == DayStyle.FULL) more.forEachIndexed { i, (label, go) -> add(second(label, go), if (i == 0) 16 else 8) }
             else add(Flow(app, 8, 8).apply { for ((label, go) in more) addView(pill(label, Colors.PALE, action = go)) }, 20)
         }
@@ -539,8 +539,8 @@ class FindScreen(app: MainActivity) : Screen(app) {
     private companion object { const val MOST = 40 }
 }
 
+/** Every plan in use, with the ways to change it. It opens from You. */
 class PlansScreen(app: MainActivity) : Screen(app) {
-    override val tab = Icon.PLANS
     private var busy: Int? = null
 
     override fun build(): View = ui.run {
@@ -557,9 +557,9 @@ class PlansScreen(app: MainActivity) : Screen(app) {
                         pill("Remove", Colors.CARD) { Sheets.confirm(app, "Remove ${p.name}?", "Its goals and everything you marked in them go too.", "Remove") { app.change("${p.name} removed") { Actions.removePlan(it, p.id) } } }).filterNotNull().forEach(::addView) }.top(10), gap = 2).box(Colors.PALE, 18).pad(16, 14), 10)
             }
             add(main("Add a plan") { app.show(StartScreen(app)) }, 14)
-            if (state.plans.isNotEmpty()) add(note("A new version of a plan keeps your marks and brings its new hours. Backups and settings are under You."), 14)
+            if (state.plans.isNotEmpty()) add(note("A new version of a plan keeps your marks and brings its new hours."), 14)
         }
-        frame("Plans", null, body)
+        frame("Plans", null, body, back = app::back)
     }
 
     private fun refresh(id: Int, name: String, url: String) {

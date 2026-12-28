@@ -318,6 +318,16 @@ object Actions {
         return mark(state.copy(extras = state.extras + x, nextId = state.nextId + 1), s, Status.DONE)
     }
 
+    /** [slot] is where the mark is. */
+    data class Early(val state: AppState, val slot: String)
+
+    /** A coming session that was done already, at a time of its own. Its place stays in the schedule and takes the next open class. */
+    fun didAlready(state: AppState, s: Session, date: LocalDate, at: Int, length: Int): Early {
+        // It gets a mark but no place, so taking the mark off puts everything back.
+        val slot = Extra(state.nextId, s.goal.id, date, at).slot
+        return Early(mark(state.copy(nextId = state.nextId + 1), s.copy(slot = slot, date = date, at = at, length = length, extra = true), Status.DONE), slot)
+    }
+
     fun move(state: AppState, slot: String, date: LocalDate, at: Int?, length: Int? = null): AppState =
         state.copy(moves = state.moves + (slot to Move(slot, date, at, length)))
 

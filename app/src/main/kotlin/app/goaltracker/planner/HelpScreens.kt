@@ -60,17 +60,18 @@ class HelpScreen(app: MainActivity) : Screen(app) {
 
     private fun entries(): List<Entry> = if (!state.setUp) start() else listOf(
         Entry("I can’t do a session today", "Tap the session, then “I can’t do this one”. It goes to the next session of that goal, and the later ones move by one. A session without an answer does the same by itself.", "Open today") { app.reset(TodayScreen(app)) },
+        Entry("I did a session at another time", "Tap the one that is planned, then “I did it already”, and say when. Its place stays, and the next session comes there.", "Open today") { app.reset(TodayScreen(app)) },
         Entry("I need more time for a topic", "Tap the session, then “I need one more session”. The same class comes again the next time. If you stopped halfway, answer “No, continue next time” when the app asks."),
         Entry("A session took longer than planned", "Tap it, then “It took longer”, and set when it ended. If it ran into the next one, the app asks: do the time that is left and add a session for the rest, do all of it later, or leave it out that day."),
         Entry("Can I do two classes at once?", "Yes. Tap the session, then “Do two classes in it”. The finish date comes closer."),
         Entry("Why did my finish date move?", "It counts from the sessions you did in the last 4 weeks. Open a goal to see why it moved and how to catch up.", "Open goals") { app.reset(GoalsScreen(app)) },
-        Entry("How do I change my plan?", "Under Plans, load a new version of your file. Your marks stay. There is also a prompt that lets Claude or another assistant change the file for you.", "Open plans") { app.reset(PlansScreen(app)) },
+        Entry("How do I change my plan?", "Open You, then Plans, and upload a new version of your file. Your marks stay. There is also a prompt that lets Claude or another assistant change the file for you.", "Open plans") { app.show(PlansScreen(app)) },
         Entry("My hours changed", "Sleep, office and other fixed hours are in one place. Your sessions make room for them.", "Hours and days off") { app.show(HoursScreen(app, false)) },
-        Entry("Can the day look simpler?", "Yes. Choose between five layouts: everything in order, a short list, now and next, a time grid, or a clock. Each one keeps all your choices, one tap away.", "Change the layout") { Sheets.layouts(app) },
+        Entry("Can the day look simpler?", "Yes. Choose between five layouts: everything in order, a short list, now and next, a time grid, or a clock. Each one keeps all your choices, one tap away. You find them under You, in “Day layout”.", "Choose a layout") { Sheets.layouts(app) },
         Entry("What happens on a holiday?", "A public holiday gets the hours and sessions of your weekend, and your finish dates move along without counting as late. You choose the list. To add or take out one day, tap “Something came up” on that day.", "Holidays") { app.show(HolidaysScreen(app)) },
         Entry("An alert didn’t come", "Look at the top of Today: it says so when alerts are off. Some phones also stop apps to save battery. In your phone’s settings, open Goal Tracker, then Battery, and choose no limits.", "Open my phone’s settings") { app.openAppSettings() },
         Entry("How do I move to a new phone?", "Save a backup here, send the file to the new phone, install the app there and restore the file. Plans, marks, notes and settings all come along.", "Save a backup") { app.saveBackup() },
-        Entry("My phone warns me about the app", "It comes from GitHub and not from the Play Store, so Google Play Protect may not know it yet. The warning is Android’s, and it is your choice to go on or not. If an update is stopped, the version you have keeps working."),
+        Entry("My phone warns me about the app", "It comes from GitHub and not from the Play Store, so Google Play Protect may not know it yet. The warning is Android’s, and it is your choice to go on or not. If an update is stopped, the version you have keeps working. The app can’t install anything by itself, and it never reads your messages."),
         Entry("Where is my data?", "On this phone, and in the backup files you save. There is no account, and nothing is sent anywhere."),
     )
 

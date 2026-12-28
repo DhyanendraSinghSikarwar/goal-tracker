@@ -47,6 +47,9 @@ class YouScreen(app: MainActivity) : Screen(app) {
             val goal = listOfNotNull(p.goal.ifEmpty { null }, p.date?.let { d -> Words.dateYear(d, today) + when { left!! > 1 -> ", in $left days"; left == 1L -> ", tomorrow"; left == 0L -> ", today"; else -> "" } }).joinToString("\n")
             add(row(avatar(app, p, 64), column(text(p.name.ifEmpty { "Add your name" }, 20f, Weight.HEAVY), text(goal.ifEmpty { "And your main goal, if you like" }, 15f), gap = 2).grow(), icon(Icon.NEXT, Colors.INK, 20), gap = 14)
                 .box(Colors.ACCENT, 20).pad(16, 16).tap("Your profile") { app.show(ProfileScreen(app)) })
+            val plans = state.plans.size
+            add(row(icon(Icon.PLANS), column(text("Plans", 17f, Weight.BOLD), text(if (plans == 0) "Add your first plan" else "Upload a new version, add or remove", 14.5f), gap = 1).grow(), if (plans > 0) pill("$plans", Colors.CARD).fit() else null, icon(Icon.NEXT, Colors.INK, 20), gap = 14)
+                .box(Colors.PALE, 20).pad(16, 14).tap("Plans") { app.show(PlansScreen(app)) }, 10)
             val t = planner.totals()
             val numbers = listOf(number(t.sessions, if (t.sessions == 1) "session done" else "sessions done"), number(t.minutes / 60, if (t.minutes / 60 == 1) "hour" else "hours"), number(t.goals, if (t.goals == 1) "goal finished" else "goals finished"))
             // Side by side, or under each other when the text is large.

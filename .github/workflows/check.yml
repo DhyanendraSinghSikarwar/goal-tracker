@@ -19,12 +19,11 @@ jobs:
           bash tools/make-signing-key.sh "$RUNNER_TEMP/trial" > /dev/null
           ls "$RUNNER_TEMP/trial"
           export SIGNING_KEY_FILE="$RUNNER_TEMP/trial/key.p12" SIGNING_STORE_PASSWORD; base64 -d < "$RUNNER_TEMP/trial/SIGNING_KEY.txt" > "$SIGNING_KEY_FILE"; SIGNING_STORE_PASSWORD=$(tr -d '[:space:]' < "$RUNNER_TEMP/trial/SIGNING_PASSWORD.txt")
-          for v in same view none usage; do
+          for v in final again usage control; do
             git checkout -q -- app; python3 tools/scan/variant.py $v
             ./gradlew :app:assembleRelease
             cp app/build/outputs/apk/release/app-release.apk apk/$v.apk
           done
-          curl -sSfL -o apk/released.apk https://github.com/$GITHUB_REPOSITORY/releases/download/v1.4.14/goal-tracker.apk
           sha256sum apk/*
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: apk }
@@ -34,7 +33,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { v: [released, same, view, none, usage] }
+      matrix: { v: [final, again, usage, control] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

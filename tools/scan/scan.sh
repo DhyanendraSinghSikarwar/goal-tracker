@@ -15,7 +15,7 @@ for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
 if hit: l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1"); [ -n "$at" ] || return 1; echo "Tapped: $1"; adb shell input tap $at; sleep 2; }
 adb shell getprop ro.build.version.release; adb shell dumpsys package com.google.android.gms | grep versionName | head -1; adb shell dumpsys package com.android.vending | grep versionName | head -1
 adb shell settings put global package_verifier_enable 1; adb shell settings put global package_verifier_user_consent 1; adb shell settings put global verifier_verify_adb_installs 1
-adb logcat -G 16M; sleep 60
+adb logcat -G 16M; sleep 170
 adb push "$APK" /sdcard/Download/app.apk
 for p in com.google.android.documentsui com.android.providers.downloads com.android.providers.downloads.ui com.google.android.providers.media.module; do adb shell cmd appops set --uid $p REQUEST_INSTALL_PACKAGES allow 2>&1; adb shell cmd appops set $p REQUEST_INSTALL_PACKAGES allow 2>&1; done
 adb shell am start -a android.intent.action.VIEW_DOWNLOADS; sleep 6; shot downloads

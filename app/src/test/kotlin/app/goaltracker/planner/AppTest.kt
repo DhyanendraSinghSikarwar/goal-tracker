@@ -291,9 +291,9 @@ class AppTest {
         }
     }
 
-    @Test fun `a layout is chosen in Today or in You, and stays`() {
+    @Test fun `a layout is chosen in You, and stays`() {
         Store.set(context, stateWith(busyDay)); launch()
-        assertEquals(DayStyle.FULL, app.state.look.day); tap("Change the layout"); shot("132-choose"); tap("Short list. One line for each session. A tap shows all of it"); assertEquals(DayStyle.SHORT, app.state.look.day); assertFalse(sees("Free, "))
+        assertEquals(DayStyle.FULL, app.state.look.day); for (s in DayStyle.entries) { day(s, today); assertFalse(sees("Change the layout")) }; day(DayStyle.FULL, today); Sheets.layouts(app); idle(); shot("132-choose"); tap("Short list. One line for each session. A tap shows all of it"); assertEquals(DayStyle.SHORT, app.state.look.day); assertFalse(sees("Free, "))
         tap("Undo"); assertEquals(DayStyle.FULL, app.state.look.day)
         tap("You"); tap("Day layout, Full day"); tap("Day clock. 24 hours as a ring, and one session under it"); expect("0 of 4")
         assertEquals(DayStyle.CLOCK, StateJson.read(StateJson.write(app.state)).look.day)
@@ -402,7 +402,7 @@ class AppTest {
     @Test fun `help answers and opens the right place`() {
         Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
         val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") || it.startsWith("A session took") }
-        assertEquals(13, asked.size)
+        assertEquals(14, asked.size)
         for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
         tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
         tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")
@@ -433,7 +433,7 @@ class AppTest {
         shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours")
         tap("Back"); expect("21 sessions, finished on"); tap("Add it"); expect("Your fixed hours"); assertEquals(1, app.state.goals.size); tap("Build my day"); assertTrue(app.state.setUp)
         val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertEquals("the music room", g.spec.placesOf(1).single().name); assertNotNull(g.target)
-        tap("Plans"); expect("Made in the app"); shot("100-own-plan")
+        tap("You"); tap("Plans"); expect("Made in the app"); shot("100-own-plan"); tap("Back")
         // A habit, next to it.
         tap("Goals"); tap("Add a goal"); tap("It is a habit"); expect("A habit has no end"); fields().first().setText("Guitar lessons"); idle(); tap("Add it"); expect("Add a goal")
         fields().first().setText("Evening walk"); idle(); shot("101-habit-form"); tap("Add it"); assertTrue(app.state.g("Evening walk").isHabit)
@@ -662,7 +662,7 @@ class AppTest {
     @Test fun `the theme, the colour and the text size change every screen`() {
         Store.set(context, used()); launch(); assertEquals(0xFFFFFFFF.toInt(), ground())
         tap("You"); tap("Dark"); assertEquals(0xFF151410.toInt(), ground()); assertTrue(sees("Your day")); shot("90-dark-you"); tap("Today"); shot("91-dark-today")
-        for (n in listOf("Week", "Goals", "Plans")) { tap(n); shot("92-dark-$n") }
+        for (n in listOf("Week", "Goals", "You", "Plans")) { tap(n); shot("92-dark-$n") }; tap("Back")
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("93-dark-goal"); app.back(); idle()
         app.reset(TodayScreen(app)); idle(); all().first { it.contentDescription?.startsWith("Spanish classes") == true && it.contentDescription.contains(" at ") }.performClick(); idle(); shot("94-dark-session"); app.closeSheet()
         app.show(UpdateScreen(app)); idle(); shot("95-dark-update"); app.back(); idle()
@@ -700,7 +700,7 @@ class AppTest {
 
     private fun serve(list: () -> String) {
         Updater.run = { it() }
-        Updater.open = { _, url -> if (url.endsWith("versions.json")) Updater.Answer(-1, list().byteInputStream()) else { assertTrue(url, url.endsWith("/goal-tracker-1.2.0.apk")); Updater.Answer(file.size.toLong(), file.inputStream()) } }
+        Updater.open = { _, url -> if (url.endsWith("versions.json")) Updater.Answer(-1, list().byteInputStream()) else throw AssertionError("The app must not download $url") }
     }
 
     @Test fun `a version found while notifications are off is announced once they are on`() {
@@ -711,10 +711,8 @@ class AppTest {
         assertEquals(1, shown().size)
     }
 
-    @Test fun `the app offers, downloads and hands over an update`() {
+    @Test fun `the app offers an update, and the browser gets it`() {
         version(1); serve { versions() }
-        var handed: File? = null
-        Updater.problem = { _, _, _ -> null }; Updater.handOver = { _, f -> handed = f }
         Store.set(context, stateWith()); launch()
         // The look at the start has found it, and says so once.
         val n = shown().single { it.extras.getString("android.title") == "Version 1.2.0 is out" }; assertEquals(listOf("Update"), n.actions.map { it.title.toString() })
@@ -722,19 +720,10 @@ class AppTest {
         expect("Version 1.2.0 is ready"); shot("40-update-today")
         control.newIntent(shadowOf(n.contentIntent).savedIntent); idle(); expect("App updates"); assertTrue(shown().isEmpty()); app.back(); idle()
         tap("Update"); expect("App updates"); expect("Every session says"); expect("On this phone"); shot("41-update")
-        // Android has to allow it first, once.
-        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
-        tap("Download and install"); expect("One setting first"); shot("42-update-setting")
-        tap("Open the setting"); assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(app).nextStartedActivity.action)
-        assertEquals(null, handed)
-        shadowOf(context.packageManager).setCanRequestPackageInstalls(true); app.refresh(); idle()
-        tap("Install"); expect("Android asks you now"); shot("43-update-asking")
-        assertTrue(handed!!.readBytes().contentEquals(file))
-        // They say no, and can still skip it.
-        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)); idle()
-        expect("The update wasn’t installed"); shot("44-update-no")
-        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_VERIFICATION_FAILURE")); idle()
-        expect("This phone stopped the update"); expect("Your app stays as it was"); shot("44-update-stopped")
+        // The app can't install anything itself, or Play Protect blocks it. The browser downloads the file.
+        assertFalse(context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().any { "INSTALL" in it })
+        tap("Get it in the browser"); val i = shadowOf(app).nextStartedActivity; assertEquals(Intent.ACTION_VIEW, i.action); assertTrue(i.dataString!!, i.dataString!!.endsWith("/goal-tracker-1.2.0.apk"))
+        expect("Three taps are left"); shot("42-update-browser"); tap("Open the browser again"); assertEquals(i.dataString, shadowOf(app).nextStartedActivity.dataString)
         tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
         // Under You it is still there.
         tap("You"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")
@@ -747,16 +736,6 @@ class AppTest {
         Store.set(context, stateWith()); launch(); assertTrue(shown().isEmpty()); assertFalse(sees("is ready"))
         tap("You"); tap("Check for updates"); expect("Version 1.2.0 is ready"); assertTrue(shown().isEmpty())
         tap("Tell me about new versions, Off"); assertEquals(1, jobs.allPendingJobs.size)
-    }
-
-    @Test fun `a file that isn't right is never installed`() {
-        version(1); serve { versions(hash = "cd".repeat(32)) }
-        Updater.handOver = { _, _ -> throw AssertionError("must not install") }
-        Store.set(context, stateWith()); launch(); tap("Update"); tap("Download and install")
-        expect("didn’t arrive whole")
-        // The right file, but not an app: Android's own reader refuses it.
-        serve { versions() }; Updater.check(app); idle(); tap("Download and install"); expect("isn’t an app")
-        assertTrue(File(context.cacheDir, "updates").listFiles()!!.isEmpty())
     }
 
     @Test fun `without the internet it says so, and only when asked`() {
@@ -882,6 +861,18 @@ class AppTest {
         app.show(TodayScreen(app)); idle()
     }
 
+    @Test fun `a session done early leaves its place to the next one`() {
+        Store.set(context, stateWith()); launch(); val before = app.state; val tomorrow = today.plusDays(1)
+        fun spanish(d: LocalDate) = app.planner.sessionsOn(d).firstOrNull { it.goal.spec.name == "Spanish classes" && it.status == null }
+        val n = spanish(tomorrow)!!.number!!; val slot = spanish(tomorrow)!!.slot
+        Sheets.session(app, spanish(tomorrow)!!); idle(); expect("Spanish classes ${n + 1} takes this place"); shot("18-did-already"); tapPart("I did it already. At another time")
+        expect("When did you do it?"); tap("Yesterday"); shot("18-when"); tap("Save"); if (sees("Well done")) tap("No tests for this one")
+        assertEquals(n + 1, spanish(tomorrow)!!.number); assertEquals(slot, spanish(tomorrow)!!.slot); val m = app.state.marks.values.single(); assertEquals(n, m.number); assertEquals(today.minusDays(1), m.date)
+        tap("Undo"); assertEquals(before, app.state)
+        // The same from the other layouts, because they open the same sheet.
+        app.change(null) { it.copy(look = it.look.copy(day = DayStyle.entries.last())) }; idle(); Sheets.session(app, spanish(tomorrow)!!); idle(); tapPart("I did it already"); expect("When did you do it?"); app.closeSheet()
+    }
+
     @Test fun `a day later the class is planned again until there is an answer`() {
         val s = stateWith().let { s -> s.copy(goals = s.goals.map { it.copy(since = today.minusDays(2)) }) }
         Store.set(context, s); launch(); expect("had no answer yesterday, so it comes again"); expect("If you did it, say yes"); shot("17g-planned-again")
@@ -911,7 +902,7 @@ class AppTest {
         Store.set(context, used()); launch()
         tap("Week"); shot("21-week"); tap("Next week"); tap("Week before"); tap("Week before"); shot("22-last-week")
         tap("Goals"); tap("Look back at your week"); expect("Your week"); shot("23-review"); app.back(); idle()
-        tap("Plans"); expect("riya.md"); shot("24-plans")
+        tap("You"); shot("24-you"); tap("Plans"); expect("riya.md"); tap("Back"); expect("Your day"); tap("Plans"); expect("riya.md"); shot("24-plans")
         tap("Add a plan"); expect("Your other plans stay"); app.back(); idle()
         app.show(GitHubScreen(app)); idle(); shot("25-github"); tap("Find plans"); expect("isn’t a GitHub link"); app.back(); idle()
         tap("Remove"); expect("Remove riya.md?"); shot("26-confirm"); tap("Remove"); assertTrue(app.state.goals.isEmpty())
@@ -1055,7 +1046,7 @@ class AppTest {
     }
 
     @Test fun `a second plan joins the day once`() {
-        Store.set(context, stateWith()); launch(); tap("Plans"); tap("Add a plan"); tap("Paste the text. Copy a plan and paste it here")
+        Store.set(context, stateWith()); launch(); tap("You"); tap("Plans"); tap("Add a plan"); tap("Paste the text. Copy a plan and paste it here")
         box().setText("## Goal: Chess\n- Sessions: 5\n- Length: 30 min\n- Days: daily"); tap("Read this plan"); tap("Looks right"); expect("Your fixed hours")
         tap("Back"); expect("Today"); assertEquals(2, app.state.plans.size); assertEquals(5, app.state.goals.size)
     }

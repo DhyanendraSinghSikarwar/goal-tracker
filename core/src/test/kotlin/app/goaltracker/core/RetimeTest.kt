@@ -40,6 +40,23 @@ class RetimeTest {
     private fun hm(h: Int, m: Int = 0) = h * 60 + m
     private fun longer(to: Int, choices: Map<String, Actions.Cut> = emptyMap(), s: AppState = s0) = s.of("Course").let { Actions.retime(s, mon, it, it.at!!, to, choices) }
 
+    @Test fun `a class done early gives its place to the next one`() {
+        assertEquals(1, s0.of("English").number)
+        val g = s0.goals.first { it.spec.name == "English" }; val s = Actions.didOneMore(s0, g.id, mon, hm(14))
+        val today = s.day().filter { it.goal.id == g.id }
+        assertEquals(listOf(Status.DONE to 1, null to 2), today.map { it.status to it.number }); assertEquals(listOf(hm(14), hm(18)), today.map { it.at })
+        assertEquals(3, s.of("English", 1).number); assertEquals(s0.end("English").minusDays(1), s.end("English"))
+        // The same from the session itself, with the real time. Also for one of a later day, while an earlier one is still open.
+        val e = s0.of("English"); val a = Actions.didAlready(s0, e, mon, hm(13), 30)
+        assertEquals(listOf(1 to (hm(13) to 30), 2 to (hm(18) to 45)), a.state.day().filter { it.goal.id == g.id }.map { it.number to (it.at to it.length) }); assertEquals(s0.end("English").minusDays(1), a.state.end("English"))
+        assertEquals(s0.copy(nextId = a.state.nextId), Actions.unmark(a.state, a.slot)); assertEquals(a.state, StateJson.read(StateJson.write(a.state)))
+        assertEquals(30, Planner(a.state, mon).week(mon, hm(14)).first { it.goal.id == g.id }.done)
+        val t = Actions.didAlready(s0, s0.of("English", 1), mon, hm(13), 45).state
+        assertEquals(listOf(1, 3, 4), (0L..2L).map { n -> t.day(n).first { it.goal.id == g.id && it.status == null }.number })
+        // Its time later that day can hold only this class: a goal that is done leaves it empty.
+        assertEquals(listOf(Status.DONE, Status.DONE, null), Actions.didOneMore(s, g.id, mon, hm(15)).day().filter { it.goal.id == g.id }.map { it.status })
+    }
+
     @Test fun `without anything in the way only its own times change`() {
         val r = longer(hm(20, 15)); assertTrue(r.overlaps.isEmpty() && r.into.isEmpty())
         assertEquals(s0.times() + ("Course" to (hm(19) to 75)), r.state.times()); assertEquals(s0.times(1), r.state.times(1))

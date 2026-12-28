@@ -113,6 +113,7 @@ object Sheets {
                 c.add(missedRow(app, s), 10)
                 shortRow(app, s)?.let { c.add(it, 10) }
             } else {
+                if (!g.isHabit && s.number != null) c.add(big(Icon.YES, "I did it already", "At another time. ${fills(app, Actions.didAlready(app.state, s, today, 0, s.length).state, s)}", tone.fill, tone.text) { already(app, s) }, if (s.date <= today) 10 else 16)
                 val next = app.planner.nextAfter(s)
                 if (g.isHabit) c.add(big(Icon.MOVE, "I can’t do this one", "It is left out, and doesn’t count as missed", Colors.CREAM, Colors.INK) { app.change("${g.spec.name} is left out this time") { Actions.skip(it, s, null) } }, 16)
                 else if (s.number != null) {
@@ -165,6 +166,33 @@ object Sheets {
         val from = maxOf(s.date, app.today())
         val next = (0L..120L).firstNotNullOfOrNull { d -> p.sessionsOn(from.plusDays(d)).firstOrNull { it.goal.id == s.goal.id && it.status == null && it.slot != s.slot && (n == null || n in it.numbers) } }
         return listOfNotNull(next?.let { "$how ${whenOf(app, it)}, and the later ones move by one" }, finishes(app, after, s.goal)).joinToString(". ")
+    }
+
+    /** What comes into the place of a session that was done early: "Spanish 3 takes this place. Finishes 1 Mar, 2 days earlier". */
+    private fun fills(app: MainActivity, after: AppState, s: Session): String {
+        val new = Planner(after, app.today()).sessionsOn(s.date).firstOrNull { it.slot == s.slot }
+        return (if (new?.number != null) "${Alerts.label(new)} takes this place. " else "This place is free then. ") + finishes(app, after, s.goal)
+    }
+
+    /** When it was, because the hours count in the week. Its place in the schedule goes to the next class. */
+    private fun already(app: MainActivity, s: Session) {
+        val now = app.nowMinutes(); var day = app.today()
+        var to = maxOf(5, now / 5 * 5); var from = maxOf(0, to - s.length)
+        fun draw(): Unit = open(app) {
+            val r = Actions.didAlready(app.state, s, day, from, to - from)
+            val c = column(title("When did you do it?"), text(listOfNotNull(Alerts.label(s), s.topic).joinToString(". "), color = Colors.MUTED), gap = 4)
+            c.add(choice(listOf(app.today() to "Today", app.today().minusDays(1) to "Yesterday"), day) { d -> day = d; if (d < app.today() && from >= to) to = from + s.length; draw() }, 14)
+            c.add(setting("From", Words.time(from)) { pickTime(from) { from = it; if (to <= it) to = minOf(DayLayout.DAY, it + s.length); draw() } }, 8)
+            c.add(setting("To", Words.time(to)) { pickTime(to % DayLayout.DAY) { val t = if (it == 0) DayLayout.DAY else it; if (t <= from) from = maxOf(0, t - s.length); to = t; draw() } }, 8)
+            c.add(text("${whenOf(app, s).replaceFirstChar { it.uppercase() }}: ${fills(app, r.state, s)}", 15.5f, Weight.SEMI).box(Colors.ACCENT, 18).pad(16, 12), 14)
+            c.add(main("Save") {
+                if (day == app.today() && from >= now) app.toast("That is still to come.")
+                else { answered(app, s); app.change("${Alerts.label(s)} done") { Actions.didAlready(it, s, day, from, to - from).state }; if (app.state.settings.shortTests && app.state.marks[r.slot]?.number != null) recall(app, r.slot) }
+            }, 14)
+            c.add(second("Cancel") { app.closeSheet() }, 8)
+            c
+        }
+        draw()
     }
 
     private fun finishes(app: MainActivity, after: AppState, g: Goal): String {
@@ -255,7 +283,7 @@ object Sheets {
 
     /** How a day is laid out. The choice shows at once, with the way back. */
     fun layouts(app: MainActivity): Unit = open(app) {
-        val c = column(title("Change the layout"), text("Every session keeps all its choices, one tap away."), gap = 4)
+        val c = column(title("Day layout"), text("Every session keeps all its choices, one tap away."), gap = 4)
         for (x in DayStyle.entries) {
             val on = app.state.look.day == x
             val sketch = Sketch(app, x).apply { layoutParams = LinearLayout.LayoutParams(dp(46), dp(60)) }
