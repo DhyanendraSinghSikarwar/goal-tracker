@@ -25,7 +25,8 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - When a session is over, the alert asks "Did you finish this topic?", and Today asks again until there is an answer (`Planner.waiting`). No answer changes nothing
   - `Plan.day` holds the hours the file had when it was last read, so a new version changes only the hours that changed in the file. Hours changed in the app stay
   - `Actions.renames` finds a goal that only got a new name. The preview shows it, with a switch to start over instead
-  - `Source`: a place to practise. `GoalSpec.sources` holds them by session number in the file, and 0 stands for every session
+  - `Source`: something to open. `GoalSpec.sources` holds what to practise from by session number in the file, and 0 stands for every session. `GoalSpec.places` holds where it is done in the same way, but a session with its own place doesn't show the one under 0
+  - `Holidays.kt`: the lists of public holidays. **Every year, when Telangana publishes the general holidays for the next year (usually in November or December), add them there**, check the weekday of every date and raise the version. Code that asks for a weekday must use `Settings.weekday(date)`, which gives the weekend day for a holiday, and never `date.dayOfWeek`. A change of holidays goes through `Actions.holidays`, so that nobody counts as late because of one
   - `Updates.kt`: the list of published versions, and which one to offer
   - `Planner.week`, `behind` and `find`: the look back and the search
   - `Todo`: small things without a time. `AppState.todosOn` moves what isn't done to today

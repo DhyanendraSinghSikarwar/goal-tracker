@@ -51,7 +51,9 @@ class PlannerTest {
     private fun AppState.use(text: String, today: LocalDate, replaces: Int? = null, answers: Map<String, Answers> = emptyMap()) =
         Actions.usePlan(this, today, "plan.md", SourceKind.FILE, null, PlanParser(today).parse(text), answers, replaces)
 
-    private val fresh = AppState().use(FILE, sun3)
+    /** The dates in these tests are for ordinary weeks. Holidays have their own tests. */
+    private val empty = AppState(settings = Settings(calendar = HolidayCalendar.NONE))
+    private val fresh = empty.use(FILE, sun3)
 
     /** Plays the days one by one and marks every session, like a person would. */
     private fun play(s: AppState, from: LocalDate, to: LocalDate, miss: (Session) -> Boolean = { false }): AppState {
@@ -195,7 +197,7 @@ class PlannerTest {
     private fun AppState.on(day: LocalDate, name: String = "Cases", today: LocalDate = day) = Planner(this, today).sessionsOn(day).first { it.goal.spec.name == name }
 
     @Test fun `a session that wasn't finished goes on next time and moves the rest by one`() {
-        val s0 = AppState().use(TITLED, sun3)
+        val s0 = empty.use(TITLED, sun3)
         assertEquals(d(1, 18), Planner(s0, d(1, 4)).forecast(s0.g("Cases")).onSchedule)
         val s = Actions.mark(s0, s0.on(d(1, 4)), Status.PART)
         val p = Planner(s, d(1, 4))
@@ -211,7 +213,7 @@ class PlannerTest {
     }
 
     @Test fun `a long session can go on twice and then counts once`() {
-        var s = AppState().use(TITLED, sun3)
+        var s = empty.use(TITLED, sun3)
         s = Actions.mark(s, s.on(d(1, 4)), Status.PART)
         s = Actions.mark(s, s.on(d(1, 6)), Status.PART)
         assertEquals(d(1, 25), Planner(s, d(1, 6)).forecast(s.g("Cases")).onSchedule)
@@ -222,7 +224,7 @@ class PlannerTest {
     }
 
     @Test fun `a session that goes on is neither a miss nor a doubt about the pace`() {
-        var s = AppState().use(TITLED.replace("Sessions: 5", "Sessions: 30"), sun3)
+        var s = empty.use(TITLED.replace("Sessions: 5", "Sessions: 30"), sun3)
         for (day in listOf(d(1, 4), d(1, 11))) s = Actions.mark(s, s.on(day), Status.PART)
         for (day in listOf(d(1, 6), d(1, 13))) s = Actions.mark(s, s.on(day), Status.DONE)
         val f = Planner(s, d(1, 14)).forecast(s.g("Cases"))
@@ -231,7 +233,7 @@ class PlannerTest {
     }
 
     @Test fun `a started session follows its name into a new version of the plan`() {
-        val s0 = AppState().use(TITLED, sun3)
+        val s0 = empty.use(TITLED, sun3)
         val s = Actions.mark(s0, s0.on(d(1, 4)), Status.PART)
         val after = s.use(TITLED.replace("1. One", "1. New\n2. One").replace("Sessions: 5", "Sessions: 6"), d(1, 5), s.plans.single().id)
         assertEquals(setOf(2), after.startedNumbers(after.g("Cases")))
@@ -240,7 +242,7 @@ class PlannerTest {
     }
 
     @Test fun `the alert says that a session goes on`() {
-        val s0 = AppState().use(TITLED, sun3)
+        val s0 = empty.use(TITLED, sun3)
         val s = Actions.mark(s0, s0.on(d(1, 4)), Status.PART)
         val a = Alerts.upcoming(Planner(s, d(1, 4)), d(1, 4).atTime(9, 0)).first { it.kind == Alert.Kind.START }
         assertEquals("8 AM to 8:45 AM. Goes on from last time. One", a.text)
@@ -280,7 +282,7 @@ class PlannerTest {
         // Another time as well as another name: nobody can tell, so it is a new goal.
         assertEquals(emptyMap(), renames(FILE.replace("## Goal: Spanish", "## Goal: Italian").replaceFirst("- Time: 6:15 PM", "- Time: 8 PM")))
         // Unless the sessions are the same ones.
-        val s = AppState().use(TITLED, sun3)
+        val s = empty.use(TITLED, sun3)
         val new = TITLED.replace("Goal: Cases", "Goal: Case studies").replace("8 AM", "9 AM").replace("5. Five", "5. Last")
         assertEquals(mapOf(PlanParser.keyFor("Case studies") to s.g("Cases").id), Actions.renames(s, s.plans.single().id, PlanParser(sun3).parse(new)))
     }
@@ -336,7 +338,7 @@ class PlannerTest {
 
     @Test fun `done sessions follow their names when the plan is reordered`() {
         val a = "## Goal: C\n- Length: 1h\n- Days: daily\n### Sessions\n1. One\n2. Two\n3. Three"
-        val s0 = AppState().use(a, d(1, 4))
+        val s0 = empty.use(a, d(1, 4))
         val s = play(s0, d(1, 4), d(1, 5))
         val b = "## Goal: C\n- Length: 1h\n- Days: daily\n### Sessions\n1. New\n2. One\n3. Two\n4. Three"
         val after = s.use(b, d(1, 6), s.plans.single().id)
@@ -353,7 +355,7 @@ class PlannerTest {
 
     @Test fun `answers fill what the file left out and are remembered`() {
         val text = "## Goal: SQL\n- Length: 1 h"
-        val s = AppState().use(text, sun3, answers = mapOf("sql" to Answers(total = 10, days = setOf(DayOfWeek.MONDAY), doneSoFar = 4)))
+        val s = empty.use(text, sun3, answers = mapOf("sql" to Answers(total = 10, days = setOf(DayOfWeek.MONDAY), doneSoFar = 4)))
         assertEquals(6, Planner(s, sun3).forecast(s.g("SQL")).left)
         assertEquals(d(2, 8), s.g("SQL").target)
         val again = s.use(text, sun3, s.plans.single().id)
@@ -361,19 +363,19 @@ class PlannerTest {
     }
 
     @Test fun `three a week picks spread days with room`() {
-        val s = AppState().use("## Goal: A\n- Sessions: 9\n- Length: 2 h\n- Days: 3 a week\n- Time: evening\n## My day\n- Office: Mon to Fri, 9 AM to 6 PM", sun3)
+        val s = empty.use("## Goal: A\n- Sessions: 9\n- Length: 2 h\n- Days: 3 a week\n- Time: evening\n## My day\n- Office: Mon to Fri, 9 AM to 6 PM", sun3)
         val days = s.g("A").days
         assertEquals(3, days.size); assertTrue(days.any { it >= DayOfWeek.SATURDAY })
         assertNotNull(s.g("A").target)
     }
 
     @Test fun `the app picks a free time and never one inside fixed hours`() {
-        val s = AppState().use("## Goal: A\n- Sessions: 5\n- Length: 1 h\n- Days: Mon to Fri\n- Time: evening\n## Goal: B\n- Sessions: 5\n- Length: 1 h\n- Days: Mon to Fri\n- Time: evening\n## My day\n- Office: Mon to Fri, 10 AM to 6 PM", sun3)
+        val s = empty.use("## Goal: A\n- Sessions: 5\n- Length: 1 h\n- Days: Mon to Fri\n- Time: evening\n## Goal: B\n- Sessions: 5\n- Length: 1 h\n- Days: Mon to Fri\n- Time: evening\n## My day\n- Office: Mon to Fri, 10 AM to 6 PM", sun3)
         assertEquals(listOf(18 * 60 + 15, 19 * 60 + 30), Planner(s, sun3).sessionsOn(d(1, 4)).map { it.at })
     }
 
     @Test fun `free time is kept free`() {
-        val s = AppState().use("## Goal: A\n- Sessions: 5\n- Length: 3 h\n- Days: Mon\n- Time: any\n## My day\n- Office: Mon to Fri, 8 AM to 8 PM\n- Free time: 2 h", sun3)
+        val s = empty.use("## Goal: A\n- Sessions: 5\n- Length: 3 h\n- Days: Mon\n- Time: any\n## My day\n- Office: Mon to Fri, 8 AM to 8 PM\n- Free time: 2 h", sun3)
         val x = Planner(s, sun3).sessionsOn(d(1, 4)).single()
         assertNull(x.at, "12 h office, 7.5 h sleep and 3 h study leave 1.5 h, less than 2")
         assertNull(Planner(s, sun3).forecast(s.g("A")).onSchedule)
@@ -448,7 +450,7 @@ class PlannerTest {
 
     @Test fun `a note goes with its session`() {
         val plan = FILE.replace("- Needed for: ready to apply", "- Needed for: ready to apply\n### Sessions\n1. Set up\n2. First model\n3. Report")
-        val a = AppState().use(plan, sun3)
+        val a = empty.use(plan, sun3)
         val id = a.g("Project").id
         val b = Actions.note(a, id, 2, sun3, " Stopped at the second step ")
         assertEquals("Stopped at the second step", b.note(id, 2)?.text); assertNull(b.note(id, 1)); assertNull(b.note(id, null))
@@ -477,7 +479,7 @@ class PlannerTest {
 
     @Test fun `a word finds its sessions`() {
         val plan = FILE.replace("- Needed for: ready to apply", "- Needed for: ready to apply\n### Sessions\n1. Set up Docker\n2. First model\n3. Docker again")
-        var s = AppState().use(plan, sun3)
+        var s = empty.use(plan, sun3)
         val id = s.g("Project").id
         val first = Planner(s, d(1, 9)).sessionsOn(d(1, 9)).first { it.goal.id == id }
         s = Actions.mark(s, first, Status.DONE)
@@ -496,7 +498,7 @@ class PlannerTest {
 
     @Test fun `the widget names the next session`() {
         val s = fresh.copy(setUp = true)
-        assertEquals("Add a plan", Glance.of(AppState(), sun3.atTime(9, 0)).name)
+        assertEquals("Add a plan", Glance.of(empty, sun3.atTime(9, 0)).name)
         assertEquals(Glance("Tomorrow, 7 AM", "Practice 1", "1 h 30", Planner(s, d(1, 5)).sessionsOn(d(1, 5)).first().slot), Glance.of(s, d(1, 4).atTime(23, 0)).copy(name = "Practice 1"))
         assertEquals("Now, until 8:30 AM", Glance.of(s, d(1, 4).atTime(7, 30)).top)
         assertEquals("6:15 PM", Glance.of(s, d(1, 4).atTime(8, 30)).top)
@@ -695,7 +697,7 @@ class PlannerTest {
     }
 
     @Test fun `ten years of sessions still work out quickly`() {
-        val s = AppState().use((1..12).joinToString("\n") { "## Goal: G$it\n- Sessions: 400\n- Length: 30 min\n- Days: 2 a week\n" }, sun3)
+        val s = empty.use((1..12).joinToString("\n") { "## Goal: G$it\n- Sessions: 400\n- Length: 30 min\n- Days: 2 a week\n" }, sun3)
         val t = System.nanoTime()
         Planner(s, sun3).forecast(s.goals.first())
         assertTrue((System.nanoTime() - t) / 1_000_000 < 3000)

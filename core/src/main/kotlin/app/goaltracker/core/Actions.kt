@@ -58,13 +58,16 @@ object Actions {
         )
         out = renumber(state, out)
         val planner = Planner(out, today)
+        val was = Planner(state, today)
+        // Holidays that came with the file aren't lateness either.
+        val sameHolidays = sameHolidays(state.settings, settings)
         return out.copy(goals = out.goals.map { g ->
             val before = state.goal(g.id)
             when {
                 g.gone || g.isHabit -> g
                 before?.target == null -> g.copy(target = planner.forecast(g).onSchedule)
-                sameLength(before, g) -> g
-                else -> g.copy(target = shifted(state, out, g, today))
+                sameHolidays && sameLength(before, g) -> g
+                else -> g.copy(target = shifted(was, planner, g))
             }
         })
     }
@@ -91,21 +94,25 @@ object Actions {
         }.toMap()
     }
 
-    private fun sameLength(a: Goal, b: Goal) = a.total == b.total && a.days == b.days && a.spec.start == b.spec.start
+    private fun sameLength(a: Goal, b: Goal) = a.total == b.total && a.days == b.days && a.spec.start == b.spec.start && a.spec.extra == b.spec.extra
 
     /** When the plan itself got longer or shorter, the target moves by as much, and lateness so far is kept. */
-    private fun shifted(before: AppState, after: AppState, g: Goal, today: LocalDate): LocalDate? {
-        val old = before.goal(g.id) ?: return null
-        val a = Planner(before, today).forecast(old).onSchedule ?: return old.target
-        val b = Planner(after, today).forecast(g).onSchedule ?: return old.target
+    private fun shifted(before: Planner, after: Planner, g: Goal): LocalDate? {
+        val old = before.state.goal(g.id) ?: return null
+        val a = before.forecast(old).onSchedule ?: return old.target
+        val b = after.forecast(g).onSchedule ?: return old.target
         return old.target?.plusDays(b.toEpochDay() - a.toEpochDay())
     }
 
     /** A goal whose days or times were changed on purpose gets a new target. Lateness from before stays. */
-    fun followEdits(before: AppState, after: AppState, today: LocalDate): AppState = after.copy(goals = after.goals.map { g ->
-        val old = before.goal(g.id)
-        if (old == null || old.spec == g.spec || g.isHabit || old.target == null) g else g.copy(target = shifted(before, after, g, today))
-    })
+    fun followEdits(before: AppState, after: AppState, today: LocalDate): AppState {
+        val was by lazy { Planner(before, today) }
+        val now by lazy { Planner(after, today) }
+        return after.copy(goals = after.goals.map { g ->
+            val old = before.goal(g.id)
+            if (old == null || old.spec == g.spec || g.isHabit || old.target == null) g else g.copy(target = shifted(was, now, g))
+        })
+    }
 
     private fun keepHandChanges(old: Goal, new: GoalSpec): GoalSpec {
         var s = new
@@ -201,8 +208,10 @@ object Actions {
         if (o.spec.length != n.spec.length) add("Length: ${Words.length(o.length)} is now ${Words.length(n.length)}")
         if (o.days != n.days) add("Days: ${Words.days(o.days)} are now ${Words.days(n.days)}")
         if (o.spec.at != n.spec.at || o.spec.atByDay != n.spec.atByDay || o.spec.part != n.spec.part) add("The time changed to ${Words.timeOf(n.spec)}")
+        if (o.spec.extra != n.spec.extra) add(n.spec.extra?.let { x -> "Extra sessions ${x.at.toSortedMap().entries.joinToString(" and ") { (d, t) -> "${Words.day(d)} ${Words.time(t)}" }}, until ${Words.date(x.until)}" } ?: "No extra sessions any more")
         if (o.spec.titles != n.spec.titles && o.total == n.total) add("Session names changed")
         if (o.spec.sources != n.spec.sources) add(if (o.spec.sources.isEmpty()) "Now says where to practise from" else "Where to practise from changed")
+        if (o.spec.places != n.spec.places) add(if (o.spec.places.isEmpty()) "Now says where to do it" else "Where to do it changed")
         if (o.spec.milestone != n.spec.milestone) add(n.spec.milestone?.let { "Now needed for: $it" } ?: "No longer needed for: ${o.spec.milestone}")
         if (o.spec.start != n.spec.start) add(n.spec.start?.let { "Starts ${Words.date(it)}" } ?: "Start date taken out")
     }
@@ -221,8 +230,10 @@ object Actions {
     /** "3 a week" without days: spread over the week, on the days with most room. */
     fun pickDays(state: AppState, today: LocalDate, spec: GoalSpec): Set<DayOfWeek> {
         val n = spec.perWeek ?: return emptySet()
-        val planner = Planner(state, today)
-        val layout = DayLayout(state.settings, emptyList())
+        val usual = state.copy(settings = state.settings.copy(calendar = HolidayCalendar.NONE, ownHolidays = emptyMap()))
+        val planner = Planner(usual, today)
+        // The choice is for ordinary weeks.
+        val layout = DayLayout(usual.settings, emptyList())
         val monday = today.plusDays(7).with(DayOfWeek.MONDAY)
         val room = (0L..6L).associate { i ->
             val d = monday.plusDays(i)
@@ -347,6 +358,34 @@ object Actions {
     fun dayOff(state: AppState, date: LocalDate, off: Boolean): AppState =
         state.copy(settings = state.settings.copy(daysOff = if (off) state.settings.daysOff + date else state.settings.daysOff - date))
 
+    // ---- public holidays ----
+
+    private fun sameHolidays(a: Settings, b: Settings) = a.calendar == b.calendar && a.ownHolidays.keys == b.ownHolidays.keys && a.notHolidays == b.notHolidays && a.holidayAs == b.holidayAs
+
+    /** Changes the holidays. Nobody is late because of one, so the dates people work towards move along. */
+    fun holidays(state: AppState, today: LocalDate, change: (Settings) -> Settings): AppState {
+        val after = state.copy(settings = change(state.settings))
+        if (sameHolidays(state.settings, after.settings)) return after
+        val was = Planner(state, today)
+        val now = Planner(after, today)
+        return after.copy(goals = after.goals.map { g -> if (g.gone || g.isHabit || g.target == null) g else g.copy(target = shifted(was, now, g)) })
+    }
+
+    /** Makes any day a holiday. A day of the list that was taken out goes back with its own name. */
+    fun makeHoliday(state: AppState, date: LocalDate, name: String, today: LocalDate): AppState = holidays(state, today) { s ->
+        val listed = Holidays.on(s.calendar, date) != null
+        s.copy(notHolidays = s.notHolidays - date, ownHolidays = if (listed && name.isBlank()) s.ownHolidays - date else s.ownHolidays + (date to name.trim().ifEmpty { "Holiday" }))
+    }
+
+    /** Takes a holiday out, whether it came from the list or was added. */
+    fun notHoliday(state: AppState, date: LocalDate, today: LocalDate): AppState = holidays(state, today) { s ->
+        s.copy(ownHolidays = s.ownHolidays - date, notHolidays = if (Holidays.on(s.calendar, date) != null) s.notHolidays + date else s.notHolidays)
+    }
+
+    /** A save from before the app knew holidays gets the usual list, once. */
+    fun adoptHolidays(state: AppState, today: LocalDate): AppState =
+        if (state.settings.calendar != null) state else holidays(state, today) { it.copy(calendar = Settings().calendar) }
+
     // ---- catching up ----
 
     fun catchUp(state: AppState, goalId: Int, choice: CatchUp): AppState = when (choice.kind) {
@@ -373,6 +412,7 @@ object Actions {
     fun merge(s: Settings, d: ParsedDay): Settings = s.copy(
         sleep = d.sleep ?: s.sleep, fixed = d.fixed.ifEmpty { s.fixed }, daysOff = s.daysOff + d.daysOff,
         freeMinutes = d.freeMinutes ?: s.freeMinutes, alertMinutes = d.alertMinutes ?: s.alertMinutes,
+        calendar = d.calendar ?: s.calendar, ownHolidays = s.ownHolidays + d.holidays, holidayAs = d.holidayAs ?: s.holidayAs,
     )
 
     /**
@@ -388,6 +428,9 @@ object Actions {
             daysOff = s.daysOff - (old?.daysOff.orEmpty() - new.daysOff.toSet()).toSet() + (new.daysOff - old?.daysOff.orEmpty().toSet()),
             freeMinutes = new.freeMinutes?.takeIf { it != old?.freeMinutes } ?: s.freeMinutes,
             alertMinutes = new.alertMinutes?.takeIf { it != old?.alertMinutes } ?: s.alertMinutes,
+            calendar = new.calendar?.takeIf { it != old?.calendar } ?: s.calendar,
+            ownHolidays = s.ownHolidays - (old?.holidays.orEmpty().keys - new.holidays.keys) + new.holidays.filter { (d, n) -> old?.holidays?.get(d) != n },
+            holidayAs = new.holidayAs?.takeIf { it != old?.holidayAs } ?: s.holidayAs,
         )
     }
 
@@ -399,6 +442,10 @@ object Actions {
         for (x in a.fixed) if (b.fixed.none { it.name.equals(x.name, true) }) add("${x.name} goes away")
         for (d in (b.daysOff - a.daysOff).sorted()) add("Day off: ${Words.date(d)}")
         for (d in (a.daysOff - b.daysOff).sorted()) add("No day off any more: ${Words.date(d)}")
+        if (a.calendar != b.calendar) add("Public holidays: ${b.calendar?.label ?: "none"}")
+        for ((d, n) in b.ownHolidays.toSortedMap()) if (d !in a.ownHolidays) add("Holiday: ${Words.date(d)}, $n")
+        for (d in (a.ownHolidays.keys - b.ownHolidays.keys).sorted()) add("No holiday any more: ${Words.date(d)}")
+        if (a.holidayAs != b.holidayAs) add("A holiday follows your ${Words.dayLong(b.holidayAs)}")
         if (a.freeMinutes != b.freeMinutes) add("Free time a day: ${if (b.freeMinutes == 0) "none" else Words.length(b.freeMinutes)}")
         if (a.alertMinutes != b.alertMinutes) add("Alert: ${if (b.alertMinutes == 0) "at the start" else "${b.alertMinutes} min before"}")
     }

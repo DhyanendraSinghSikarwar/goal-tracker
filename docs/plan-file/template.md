@@ -9,6 +9,7 @@
 - Done already: 0
 - Needed for: Ready for the exam
 - Backup: 15 min at 9 PM
+- Where: [Course page](https://en.wikibooks.org/wiki/Spanish)
 
 ### Sessions
 1. Say hello
@@ -34,3 +35,5 @@
 - Free time: 2 hours
 - Alert: 10 min
 - Days off: 1 Jan 2027
+- Holidays: Telangana
+- Holidays follow: Saturday

@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import app.goaltracker.core.Settings
+import app.goaltracker.core.HolidayCalendar
 import app.goaltracker.core.Accent
 import app.goaltracker.core.Actions
 import app.goaltracker.core.AppState
@@ -28,6 +30,7 @@ import app.goaltracker.core.Words
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Duration
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -35,6 +38,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -159,7 +163,7 @@ class AppTest {
     }
 
     private fun stateWith(text: String = plan, since: LocalDate = today): AppState {
-        val s = Actions.usePlan(AppState(), since, "riya.md", SourceKind.FILE, null, PlanParser(since).parse(text)).copy(setUp = true)
+        val s = Actions.usePlan(AppState(settings = Settings(calendar = HolidayCalendar.NONE)), since, "riya.md", SourceKind.FILE, null, PlanParser(since).parse(text)).copy(setUp = true)
         return s
     }
     private fun AppState.g(n: String) = goals.first { it.spec.name == n }
@@ -188,10 +192,70 @@ class AppTest {
         control.pause().stop().destroy(); fresh(); launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "## Goal: Chess")); expect("Paste a plan")
     }
 
+    // ---- holidays ----
+
+    @Test fun `any day can become a holiday, and stop being one`() {
+        val wed = monday.plusDays(9)
+        Store.set(context, stateWith()); launch(); app.reset(TodayScreen(app, wed)); idle()
+        expect("Math practice 8"); expect("Office")
+        tap("Something came up"); tap("It is a holiday. The day follows your Saturday"); expect("${Words.dateLong(wed)}, a holiday"); shot("120-holiday-sheet")
+        fields().single().setText("Village fair"); tap("Make it a holiday")
+        expect("Village fair"); expect("A holiday, so this day follows your Saturday"); assertFalse(sees("Math practice")); assertFalse(sees("Office")); expect("Garden project"); shot("121-holiday-today")
+        assertEquals("Village fair", app.state.settings.holiday(wed)!!.name)
+        // Nobody is late because of it, and the day can go back.
+        assertTrue(app.state.goals.filter { !it.isHabit }.all { app.planner.forecast(it).daysLateOnSchedule == 0 })
+        tap("Undo"); expect("Math practice"); assertNull(app.state.settings.holiday(wed))
+        tap("Something came up"); tap("It is a holiday. The day follows your Saturday"); tap("Make it a holiday"); expect("Holiday")
+        app.reset(WeekScreen(app, app.state.settings.weekOf(wed))); idle(); expect("Holiday"); shot("122-holiday-week")
+        app.reset(MonthScreen(app, wed.withDayOfMonth(1))); idle(); expect("Holidays"); shot("123-holiday-month")
+        app.reset(TodayScreen(app, wed)); idle(); tap("Change"); expect("becomes a normal Wednesday again"); shot("124-holiday-out"); tap("Take the holiday out"); expect("Math practice")
+    }
+
+    @Test fun `the list of holidays can be chosen, and a day of it taken out and put back`() {
+        val s = stateWith(); Store.set(context, s); launch(); app.reset(YouScreen(app)); idle(); tap("Holidays, None"); expect("None. Choose a list above")
+        tap("Telangana"); assertEquals(HolidayCalendar.TELANGANA, app.state.settings.calendar); shot("125-holidays")
+        val first = app.state.settings.holidays(today, today.plusYears(1)).firstOrNull()
+        if (first != null) {
+            expect(first.name); app.show(HolidaysScreen(app)); idle()
+            Sheets.notHoliday(app, first); idle(); tap("Take the holiday out"); expect("Taken out by you"); shot("126-holidays-out"); assertNull(app.state.settings.holiday(first.date))
+            tap("Put it back"); assertEquals(first.name, app.state.settings.holiday(first.date)!!.name)
+        }
+        tap("Sunday"); assertEquals(DayOfWeek.SUNDAY, app.state.settings.holidayAs)
+        tap("India, national days"); expect("Republic Day"); tap("None"); expect("None. Choose a list above")
+        assertTrue(app.state.goals.filter { !it.isHabit }.all { app.planner.forecast(it).daysLateOnSchedule == 0 })
+    }
+
+    @Test fun `an app that is updated gets the holidays once`() {
+        val old = StateJson.write(stateWith()).replace("\"calendar\":\"NONE\",", "")
+        java.io.File(context.filesDir, "state.json").writeText(old); Store.forget()
+        assertEquals(HolidayCalendar.TELANGANA, Store.get(context).settings.calendar)
+    }
+
+    @Test fun `a session says where to do it`() {
+        val text = """
+            ## Goal: Coding
+            - Where: [Coding tutor: open the repo practice and say "start"](https://example.org/code)
+            - Length: 1 h
+            - Days: daily
+            - Time: 23:00
+            ### Sessions
+            1. Joins
+               Where: [repo practice, folder a long name of a folder/exercises, file 02_joins.md, part "Joins"](https://example.org/joins)
+               Practise from: [Two tables](https://example.org/two)
+            2. Windows
+        """.trimIndent()
+        fun opened() = shadowOf(app).nextStartedActivity?.data?.toString()
+        Store.set(context, stateWith(text)); launch()
+        val place = "repo practice, folder a long name of a folder/exercises, file 02_joins.md, part \"Joins\""
+        expect(place); shot("127-where-today"); tap("Open $place"); assertEquals("https://example.org/joins", opened())
+        Sheets.session(app, app.planner.sessionsOn(today).first()); idle(); expect("Where to do it"); expect("What to practise from"); shot("128-where-session"); tap("Open Two tables"); assertEquals("https://example.org/two", opened())
+        app.reset(TodayScreen(app, today.plusDays(1))); idle(); expect("Coding tutor: open the repo practice and say \"start\"")
+    }
+
     @Test fun `help answers and opens the right place`() {
         Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
         val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") }
-        assertEquals(10, asked.size)
+        assertEquals(11, asked.size)
         for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
         tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
         tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")
@@ -218,14 +282,14 @@ class AppTest {
 
     @Test fun `a first goal without any file`() {
         launch(); tap("Add one goal. Type its name, days and time. No file needed"); shot("98-goal-form"); tap("Add it"); expect("Add a goal")
-        fields()[0].setText("Guitar lessons"); idle(); expect("20 sessions, finished on"); fields()[1].setText("Chords\nRhythm"); idle(); tap("More, How many"); expect("21 sessions, finished on")
+        fields()[0].setText("Guitar lessons"); idle(); expect("20 sessions, finished on"); fields()[1].setText("the music room"); fields()[2].setText("Chords\nRhythm"); idle(); tap("More, How many"); expect("21 sessions, finished on")
         shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours")
         tap("Back"); expect("21 sessions, finished on"); tap("Add it"); expect("Your fixed hours"); assertEquals(1, app.state.goals.size); tap("Build my day"); assertTrue(app.state.setUp)
-        val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertNotNull(g.target)
+        val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertEquals("the music room", g.spec.placesOf(1).single().name); assertNotNull(g.target)
         tap("Plans"); expect("Made in the app"); shot("100-own-plan")
         // A habit, next to it.
-        tap("Goals"); tap("Add a goal"); tap("It is a habit"); expect("A habit has no end"); fields().single().setText("Guitar lessons"); idle(); tap("Add it"); expect("Add a goal")
-        fields().single().setText("Evening walk"); idle(); shot("101-habit-form"); tap("Add it"); assertTrue(app.state.g("Evening walk").isHabit)
+        tap("Goals"); tap("Add a goal"); tap("It is a habit"); expect("A habit has no end"); fields().first().setText("Guitar lessons"); idle(); tap("Add it"); expect("Add a goal")
+        fields().first().setText("Evening walk"); idle(); shot("101-habit-form"); tap("Add it"); assertTrue(app.state.g("Evening walk").isHabit)
         app.show(GoalScreen(app, g.id)); idle(); shot("102-own-goal"); tap("Name, Guitar lessons"); fields().single().setText("Guitar"); tap("Save"); expect("Guitar"); assertEquals("Guitar", app.state.goal(g.id)!!.spec.name)
         tap("Topics, 2 topics"); shot("103-topics"); fields().single().setText("Tuning\nChords\nRhythm"); tap("Save"); expect("3 topics")
         tap("Remove this goal"); tap("Remove"); assertEquals(1, app.state.goals.size); tap("Undo"); assertEquals(2, app.state.goals.size)
@@ -866,6 +930,9 @@ class AppTest {
         app.show(GoalForm(app)); idle(); shot("small-form"); app.show(SessionsScreen(app, app.state.g("Spanish classes").id)); idle(); shot("small-sessions"); tap(texts().last { it.startsWith("Done, ") }); shot("small-sessions-done")
         app.reset(MonthScreen(app, today.withDayOfMonth(1))); idle(); shot("small-month")
         app.show(HelpScreen(app)); idle(); for (q in listOf("I can’t do a session today", "An alert didn’t come", "How do I move to a new phone?")) { tap(q); shot("small-help") }
+        app.change(null) { Actions.makeHoliday(it, monday.plusDays(9), "The long festival of the garden club", today).let { x -> Actions.holidays(x, today) { h -> h.copy(calendar = HolidayCalendar.INDIA) } } }
+        app.show(HolidaysScreen(app)); idle(); shot("small-holidays"); app.reset(TodayScreen(app, monday.plusDays(9))); idle(); shot("small-holiday-today"); app.reset(WeekScreen(app, app.state.settings.weekOf(monday.plusDays(9)))); idle(); shot("small-holiday-week")
+        Sheets.holiday(app, monday.plusDays(10)); idle(); shot("small-holiday-sheet"); Sheets.cameUp(app, monday.plusDays(10)); idle(); shot("small-came-up"); app.closeSheet()
         app.show(GuideScreen(app, again = true)); idle(); shot("small-guide-1"); tap("Next"); shot("small-guide-2"); tap("Next"); shot("small-guide-3"); app.reset(TodayScreen(app)); idle(); Sheets.todo(app, null); idle(); shot("small-todo-sheet")
         app.reset(StartScreen(app)); idle(); shot("small-start"); app.reset(YouScreen(app)); idle(); Sheets.deleteAll(app); idle(); shot("small-delete")
     }

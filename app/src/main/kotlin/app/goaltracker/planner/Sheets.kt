@@ -14,6 +14,7 @@ import app.goaltracker.core.Event
 import app.goaltracker.core.Field
 import app.goaltracker.core.FixedBlock
 import app.goaltracker.core.Goal
+import app.goaltracker.core.Holiday
 import app.goaltracker.core.Planner
 import app.goaltracker.core.Range
 import app.goaltracker.core.Release
@@ -23,6 +24,7 @@ import app.goaltracker.core.Source
 import app.goaltracker.core.Status
 import app.goaltracker.core.Todo
 import app.goaltracker.core.Words
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** The panels that slide over a screen. Every one shows what a change does before it is saved. */
@@ -56,10 +58,15 @@ object Sheets {
 
     // ---- one session ----
 
-    /** Where to practise: a row for each source, which opens it. The first few, and the rest on a tap. */
-    fun Ui.sources(app: MainActivity, list: List<Source>, all: Boolean, showAll: () -> Unit): View? {
-        if (list.isEmpty()) return null
-        val c = column(text("Where to practise", 15f, Weight.BOLD))
+    /** Where to do it, then what to practise from: a row for each, which opens it. The first few, and the rest on a tap. */
+    fun Ui.sources(app: MainActivity, s: Session, all: Boolean, showAll: () -> Unit): View? {
+        val places = s.places
+        val list = s.sources - places.toSet()
+        if (places.isEmpty() && list.isEmpty()) return null
+        val c = column(if (places.isEmpty()) null else text("Where to do it", 15f, Weight.BOLD))
+        for (x in places) c.add(source(app, x), 6)
+        if (list.isEmpty()) return c
+        c.add(text(if (places.isEmpty()) "Where to practise" else "What to practise from", 15f, Weight.BOLD), if (places.isEmpty()) 0 else 14)
         val few = if (all || list.size <= FEW + 1) list else list.take(FEW)
         for (x in few) c.add(source(app, x), 6)
         if (few.size < list.size) c.add(pill("Show ${list.size - few.size} more", Colors.PALE) { showAll() }.apply { layoutParams = wrap() }, 6)
@@ -87,7 +94,7 @@ object Sheets {
             val tone = Colors.of(g, app.state.goals)
             val head = column(title(if (over) Alerts.question(s) else name), text(listOfNotNull(if (over && !g.isHabit) name else null, *s.topics.toTypedArray(), if (s.continued) "Goes on from last time" else if (s.again) "Once more" else null, "${Words.dateLong(s.date)}, $time").joinToString("\n"), 15.5f, color = Colors.MUTED), gap = 4)
             val c = column(head)
-            sources(app, s.sources, all) { session(app, s, true, ended) }?.let { c.add(it, 14) }
+            sources(app, s, all) { session(app, s, true, ended) }?.let { c.add(it, 14) }
             noteRow(app, s.goal, s.number)?.let { c.add(it, 14) }
             if (s.date == today && !over) c.add(big(Icon.SHORT, if (Focus.current(app)?.slot == s.slot) "Open the timer" else "Start the timer", "${Words.length(s.length)}, then it asks if you finished", Colors.ACCENT, Colors.INK) { Focus.start(app, s); app.show(FocusScreen(app, s.slot)) }, 14)
             if (s.date <= today) {
@@ -130,7 +137,7 @@ object Sheets {
             c.add(missedRow(app, s), 10)
             shortRow(app, s)?.let { c.add(it, 10) }
         }
-        if (!s.extra) c.add(big(Icon.WEEK, "Move every ${Words.dayLong(s.date.dayOfWeek)}", "To another day or time, from now on", Colors.PALE, Colors.INK) { move(app, s, every = true) }, 10)
+        if (!s.extra) c.add(big(Icon.WEEK, "Move every ${Words.dayLong(app.state.settings.weekday(s.date))}", "To another day or time, from now on", Colors.PALE, Colors.INK) { move(app, s, every = true) }, 10)
         c.add(big(Icon.GOALS, "Open ${s.goal.spec.name}", "Its hours, days and finish date", Colors.PALE, Colors.INK) { app.show(GoalScreen(app, s.goal.id)) }, 10)
         c.add(second("Back") { session(app, s) }, 10)
         c
@@ -373,12 +380,12 @@ object Sheets {
     private fun move(app: MainActivity, s: Session, every: Boolean = false) {
         var date = maxOf(s.date, app.today())
         var at = s.at
-        fun after(st: AppState) = if (every) Actions.followEdits(st, Actions.moveEvery(st, s.goal.id, s.date.dayOfWeek, date.dayOfWeek, at), app.today()) else Actions.move(st, s.slot, date, at)
+        fun after(st: AppState) = if (every) Actions.followEdits(st, Actions.moveEvery(st, s.goal.id, st.settings.weekday(s.date), date.dayOfWeek, at), app.today()) else Actions.move(st, s.slot, date, at)
         fun draw(): Unit = open(app) {
             val a = after(app.state)
             val placed = Planner(a, app.today()).sessionsOn(date).firstOrNull { if (every) it.goal.id == s.goal.id else it.slot == s.slot }
             val clash = if (at == null) null else placed?.shiftedFor
-            val c = column(title(if (every) "Move ${s.goal.spec.name}, every ${Words.dayLong(s.date.dayOfWeek)}" else "Move ${Alerts.label(s)}"))
+            val c = column(title(if (every) "Move ${s.goal.spec.name}, every ${Words.dayLong(app.state.settings.weekday(s.date))}" else "Move ${Alerts.label(s)}"))
             c.add(setting("Day", if (every) "Every ${Words.dayLong(date.dayOfWeek)}" else "${Words.day(date.dayOfWeek)} ${Words.date(date)}") { pickDate(date, app.today()) { date = it; draw() } }, 14)
             c.add(setting("Time", at?.let(Words::time) ?: "Any free time") { pickTime(at ?: 18 * 60) { at = it; draw() } }, 8)
             // The day has a session of this goal already. The likely wish is to do both in it.
@@ -402,6 +409,10 @@ object Sheets {
             big(Icon.TODAY, "Something at a certain time", "The day makes room for it", Colors.PALE, Colors.INK) { event(app, null, day) }.top(10),
             big(Icon.YES, "Something small to do", "It has no time, and stays on the list until it is done", Colors.PALE, Colors.INK) { todo(app, null, day) }.top(10),
             big(Icon.NO, "No study on ${if (day == app.today()) "this day" else "${Words.day(day.dayOfWeek)} ${Words.date(day)}"}", "Make it a day off", Colors.PALE, Colors.INK) { dayOff(app, day) }.top(10),
+            app.state.settings.holiday(day).let { h ->
+                if (h != null) big(Icon.BACK, "It is no holiday for me", "Have a normal ${Words.dayLong(day.dayOfWeek)} on ${h.name}", Colors.PALE, Colors.INK) { notHoliday(app, h) }
+                else big(Icon.WEEK, "It is a holiday", "The day follows your ${Words.dayLong(app.state.settings.holidayAs)}", Colors.PALE, Colors.INK) { holiday(app, day) }
+            }.top(10),
             second("Cancel") { app.closeSheet() }.top(12))
     }
 
@@ -464,6 +475,23 @@ object Sheets {
     private fun dayOff(app: MainActivity, date: LocalDate) = open(app) {
         column(title("${Words.dateLong(date)} off"), text("The sessions of that day move to the end."), effect(app, Actions.dayOff(app.state, date, true)).top(12),
             main("Take the day off") { app.change("Day off set") { Actions.dayOff(it, date, true) } }.top(14), second("Cancel") { app.closeSheet() }.top(8), gap = 4)
+    }
+
+    private fun weekend(d: LocalDate) = d.dayOfWeek >= DayOfWeek.SATURDAY
+
+    /** Makes a day a holiday: it gets the hours and sessions of the weekend. */
+    fun holiday(app: MainActivity, date: LocalDate) = open(app) {
+        val box = field("A name, if you like", "")
+        val as1 = Words.dayLong(app.state.settings.holidayAs)
+        column(title("${Words.dateLong(date)}, a holiday"), text(if (weekend(date)) "It is on your weekend already, so your sessions stay as they are." else "The day gets the hours and sessions of your $as1. The usual ones go to their next day, and that doesn’t count as late."),
+            box.top(12), effect(app, Actions.makeHoliday(app.state, date, "", app.today())).top(12),
+            main("Make it a holiday") { val n = box.text.toString(); app.change("${Words.date(date)} is a holiday") { Actions.makeHoliday(it, date, n, app.today()) } }.top(14), second("Cancel") { app.closeSheet() }.top(8), gap = 4)
+    }
+
+    fun notHoliday(app: MainActivity, h: Holiday) = open(app) {
+        column(title(h.name), text(if (weekend(h.date)) "It is on your weekend, so your sessions stay as they are." else "${Words.dateLong(h.date)} becomes a normal ${Words.dayLong(h.date.dayOfWeek)} again, with your usual hours and sessions."),
+            effect(app, Actions.notHoliday(app.state, h.date, app.today())).top(12),
+            main("Take the holiday out") { app.change("${Words.date(h.date)} is no holiday") { Actions.notHoliday(it, h.date, app.today()) } }.top(14), second("Cancel") { app.closeSheet() }.top(8), gap = 4)
     }
 
     // ---- changing a goal ----

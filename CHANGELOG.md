@@ -2,6 +2,13 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.12 (28 Dec 2026)
+- Public holidays: on a holiday, your day follows your weekend. Your finish dates move along, and nothing counts as late
+- The holidays of Telangana for 2027 are in. Choose another list, or none, under "You"
+- Make any day a holiday, or take one out, with "Something came up"
+- A plan can say where each session is done. You see it on the day, on the session and in the alert
+- A plan can have extra sessions for a while, such as on weekends until a date
+
 ## 1.4.11 (28 Dec 2026)
 - Going back to change your first goal no longer adds it twice
 

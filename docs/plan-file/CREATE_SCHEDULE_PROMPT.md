@@ -21,15 +21,16 @@ Ask short questions, at most four at a time. Skip what I have already told you. 
 - Which goals have to be finished for the same thing, such as an exam or a job search.
 - Workouts and other habits that have no end.
 - Rest: how much free time I want each day, and my days off.
+- Public holidays: the app knows two lists, Telangana and the three national days of India. Or I give my own dates, or have none. A holiday follows my Saturday or my Sunday: ask which.
 - When I learn best, and whether 10 minutes is right for the alert before a session.
-- For each goal, what I practise from: a web page, a file, a book, an app.
+- For each goal, where I do it, such as a course page, a folder, a room or a tutor, and what I practise from: a web page, a file, a book, an app.
 
 THEN PLAN
 - Put the important goals at my best hours. Give every goal with a set time its own place, so that nothing overlaps with sleep, fixed hours or another goal, on any day.
 - Leave at least 10 minutes between two sessions, and keep the free time I asked for.
 - Give goals different days when they don't all fit. Tell me when it is too much, and suggest what to start later or make smaller.
 - When I give you only a topic, list its sessions yourself, from easy to hard, one topic to a session that fits its length. When I follow a book, a course or an app that has its own order, give only the number of sessions, unless I show you its contents.
-- Work out each finish date: count the sessions forward from the start on the chosen days, and leave out days off. When a goal ends long before its deadline, say so, and suggest a later start or some revision.
+- Work out each finish date: count the sessions forward from the start on the chosen days, and leave out days off. A public holiday from Monday to Friday counts as the weekend day it follows. When a goal ends long before its deadline, say so, and suggest a later start or some revision.
 
 THE FORMAT
 - `# Plan: ` and a name, once, on the first line.
@@ -43,16 +44,20 @@ THE FORMAT
   - `Done already`: how many sessions of the list are done. Optional.
   - `Needed for`: a few words, such as `Ready for the exam`. Goals with exactly the same words share one date. Optional.
   - `Backup`: a small version for a bad day, such as `15 min at 9 PM`. Optional.
+  - `Extra sessions`: more sessions a week for a while, on top of `Days`, such as `Sat 11 AM, Sun 10 AM until 12 Jan 2027`. Each day needs a time, and the last day is included. Optional.
+  - `Where`: where the sessions are done, in a few words that are enough to find it, such as `[Course page, unit 3](https://full.address/page)` or `the library, second floor`. Write it for every goal when I told you.
   - `Practise from`: what to open for every session of the goal, as `[Name](https://full.address/page)`. Put `; ` between two of them. A book or an app without a link is written as plain words. Optional.
 - `### Sessions` under a goal, and then its sessions as a numbered list in the order to do them. Optional, but best when the topics are known. A session is one line. The number of lines must be the same as `Sessions` when both are there.
-- Under one session, a line with three spaces in front and no dash can say what to open for that session only: `   Practise from: [Name](https://full.address/page); page 12 of the course book`
+- Under one session, a line with three spaces in front and no dash can say where that session only is done, and another one what to open for it: `   Where: [Name](https://full.address/page)` and `   Practise from: [Name](https://full.address/page); page 12 of the course book`
 - `## My day`, once, at the end, with the hours that sessions must stay out of:
   - `- Sleep: 10:30 PM to 6:30 AM`
   - `- Office: Mon to Fri, 9 AM to 5 PM` or `- Late shift: Wed, Fri, 1 PM to 9 PM`, and one such line for each other fixed block, such as travel or dinner, under any short name.
   - Midnight is `12 AM`.
   - `- Free time: 2 hours`, the time a day that stays free when the app picks times.
   - `- Alert: 10 min`, how long before a session the alert comes. Optional.
-  - `- Days off: 26 Jan 2027, 5 Apr 2027`
+  - `- Days off: 26 Jan 2027, 5 Apr 2027`, days without any session.
+  - `- Holidays: Telangana`, or `India` for the national days, or `none`. Own dates can follow or stand alone, with a name: `- Holidays: none; 14 Jan 2027 Harvest festival; 25 Dec 2027 Christmas`
+  - `- Holidays follow: Saturday`, or `Sunday`: the day whose hours and sessions a holiday from Monday to Friday has.
 - Dates are always written like `4 Jan 2027`. Times have AM or PM. Only web addresses that start with https:// become links, and a space in an address is written %20. Use only addresses that I gave you or that you have opened. Never make one up.
 - There is no line for a deadline. Check it yourself, and tell me about it after the file.
 - No tables, no other headings, no comments and no bold text in the file.
@@ -67,7 +72,7 @@ An example of the form:
 - Time: 7 PM
 - Start: 4 Jan 2027
 - Needed for: Ready for the trip
-- Practise from: [Course page](https://example.org/spanish)
+- Where: [Course page](https://example.org/spanish)
 ### Sessions
 1. Say hello
 2. Order food
@@ -81,12 +86,15 @@ An example of the form:
 - Sleep: 10:30 PM to 6:30 AM
 - Office: Mon to Fri, 9 AM to 5 PM
 - Free time: 2 hours
+- Holidays: none; 14 Jan 2027 Harvest festival
+- Holidays follow: Saturday
 
 CHECK BEFORE YOU ANSWER
 Go through the week from Monday to Sunday, and for each day write down for yourself every block from waking to sleeping. Then check:
 - No two blocks overlap, including sleep that goes past midnight.
 - No deadline comes before the finish date you worked out. If one does, tell me, and offer more days, longer sessions or fewer topics.
 - No weekday has more study than I have free hours, and the free time I asked for is left.
+- A holiday fits too: it has the blocks of the weekend day it follows.
 - Every goal has a length and days, and a number of sessions or a list. Numbers and lists agree.
 - Every name in the facts is one from the list above, and every date and time is written as shown.
 Correct what is wrong before you show me anything.
@@ -115,9 +123,9 @@ The app finds my progress by the names of goals and sessions, so:
 - Put new sessions where they belong: after the ones I have done, and before the first one that needs them. If you don't know what I have done, ask. The app keeps what is done, so don't write it into the file.
 - When you add or take out sessions, change the number in `Sessions` too, if that line is there.
 - Leave everything I didn't mention as it is, with its days, times, dates and links. Don't change `Start` dates that have passed.
-- Use the same way of writing as the file: `- Name: value` lines, dates like `4 Jan 2027`, times with AM or PM, and links as `[Name](https://full.address/page)`. A link for one session goes on the next line after it, as three spaces, then `Practise from: ` and the link. Never make up an address, and write a space in one as %20.
-- A new goal is a new `## Goal: ` part. It needs `Length`, `Days`, and `Sessions` or a numbered list under `### Sessions`. It can have `Time`, `Start`, `Needed for`, `Backup` and `Practise from`. Something without an end is a `## Habit: ` part, with `Length` and `Days` and no number of sessions.
-- Hours that study must stay out of go under `## My day`, as `- Course: Mon, 6 PM to 7 PM`. They hold every week, without a start date. `Free time` there is the time that stays free each day.
+- Use the same way of writing as the file: `- Name: value` lines, dates like `4 Jan 2027`, times with AM or PM, and links as `[Name](https://full.address/page)`. A link for one session goes on the next line after it, as three spaces, then `Where: ` or `Practise from: ` and the link. Never make up an address, and write a space in one as %20.
+- A new goal is a new `## Goal: ` part. It needs `Length`, `Days`, and `Sessions` or a numbered list under `### Sessions`. It can have `Time`, `Start`, `Needed for`, `Backup`, `Extra sessions`, `Where` and `Practise from`. Something without an end is a `## Habit: ` part, with `Length` and `Days` and no number of sessions.
+- Hours that study must stay out of go under `## My day`, as `- Course: Mon, 6 PM to 7 PM`. They hold every week, without a start date. `Free time` there is the time that stays free each day. Public holidays go there too, as `- Holidays: Telangana`, `India` or `none`, or with dates of my own as `- Holidays: none; 14 Jan 2027 Harvest festival`, and `- Holidays follow: Saturday` or `Sunday` says which weekend day they are like.
 
 If something I need is missing, ask me first, in short questions. Before you answer, check every day from Monday to Sunday: nothing may overlap with sleep, fixed hours or another goal. Leave at least 10 minutes between two sessions. If my change doesn't fit, tell me and suggest another day or time. Work out finish dates by counting the sessions that are left on the chosen days, without the days off.
 
@@ -134,7 +142,7 @@ My file:
 
 Maya is an invented person. This is what Maya told the assistant:
 
-> I start on Monday, 4 January 2027. I sleep from 11 PM to 7 AM and work Monday to Friday, 9:30 AM to 6 PM, with half an hour of travel before and after. I want to pass a photography exam at the end of March: 20 lessons of one hour are left, on the course page example.org/photo. I also want to read 10 chapters of a novel in French, half an hour each, two evenings a week. I run three mornings a week. I want two free hours a day.
+> I start on Monday, 4 January 2027. I sleep from 11 PM to 7 AM and work Monday to Friday, 9:30 AM to 6 PM, with half an hour of travel before and after. I want to pass a photography exam at the end of March: 20 lessons of one hour are left, on the course page example.org/photo. I also want to read 10 chapters of a novel in French, half an hour each, two evenings a week. I run three mornings a week. I want two free hours a day, and I have no public holidays.
 
 And this is the file:
 
@@ -149,7 +157,7 @@ And this is the file:
 - Start: 4 Jan 2027
 - Needed for: Photography exam
 - Backup: 15 min at 9:30 PM
-- Practise from: [Course page](https://example.org/photo)
+- Where: [Course page](https://example.org/photo)
 
 ## Goal: French novel
 - Sessions: 10
@@ -157,7 +165,7 @@ And this is the file:
 - Days: Tue, Thu
 - Time: 8 PM
 - Start: 5 Jan 2027
-- Practise from: the novel, one chapter each time
+- Where: at home, with the novel, one chapter each time
 
 ## Habit: Run
 - Length: 40 min
@@ -171,6 +179,7 @@ And this is the file:
 - Travel back: Mon to Fri, 6 PM to 6:30 PM
 - Free time: 2 hours
 - Alert: 10 min
+- Holidays: none
 ```
 
 The course finishes on 10 March 2027 and the novel on 4 February 2027. It takes about 5 hours a week with the runs.

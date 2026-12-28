@@ -18,6 +18,7 @@ import app.goaltracker.core.SourceKind
 import app.goaltracker.core.StateJson
 import app.goaltracker.core.Status
 import app.goaltracker.core.Words
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** One whole day: sleep, fixed hours, sessions and free time, in order. */
@@ -30,6 +31,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val sessions = planner.sessionsOn(date)
         val body = column().apply {
             if (date == today) notices()?.let { add(it) }
+            holiday()?.let { add(it, if (childCount == 0) 0 else 10) }
             add(shares(sessions), if (childCount == 0) 0 else 14)
             todos()?.let { add(it, 14) }
             timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
@@ -45,6 +47,14 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         val label = when (date) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; today.minusDays(1) -> "Yesterday"; else -> Words.dayLong(date.dayOfWeek) }
         val name = state.profile.name
         frame(label, if (date == today && name.isNotEmpty()) "Hi $name, it’s ${Words.dateLong(date)}" else Words.dateLong(date), body, corner = moves)
+    }
+
+    /** Says why a weekday looks like the weekend, with the way back. */
+    private fun holiday(): View? = ui.run {
+        val h = state.settings.holiday(date) ?: return@run null
+        val weekend = date.dayOfWeek >= DayOfWeek.SATURDAY
+        row(column(text(h.name, 16f, Weight.BOLD), text(if (weekend) "A holiday on your weekend" else "A holiday, so this day follows your ${Words.dayLong(state.settings.holidayAs)}", 14.5f), gap = 2).grow(),
+            if (weekend || date < today) null else pill("Change", Colors.CARD) { Sheets.notHoliday(app, h) }.fit()).box(Colors.CREAM, 16).pad(14, 10)
     }
 
     /** Small things without a time. A tap on the box ticks one, a tap on its words changes it. */
@@ -167,19 +177,19 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val name = Alerts.label(s)
             val sub = listOfNotNull(s.topic, if (s.continued) "goes on from last time" else if (s.again) "once more" else null, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
             val ink = if (missed) Colors.RED else tone.text
-            // One place to practise opens right here. More than one are in the session.
-            val places = if (s.status == null) s.sources else emptyList()
-            val where = Alerts.where(s)?.takeIf { places.isNotEmpty() }?.let { w ->
-                val url = places.singleOrNull()?.url
-                row(icon(if (places.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
+            // Every place opens right here. Without one, a single thing to practise from does, and more than one are in the session.
+            val open = s.status == null
+            val spots = if (!open) emptyList() else s.places.map { it.name to it.url }.ifEmpty { listOfNotNull(Alerts.where(s)?.let { it to s.sources.singleOrNull()?.url }) }
+            val where = spots.map { (w, url) ->
+                row(icon(if (url != null || s.places.isEmpty() && s.sources.any { it.url != null }) Icon.LINK else Icon.PAGE, ink, 16), text(w, 13.5f, Weight.SEMI, ink).grow(), gap = 6).pad(0, if (spots.size > 1) 5 else 7).also { v -> if (url != null) v.tap("Open $w") { app.openWeb(url) } }
             }
-            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), if (s.status == null) state.note(s.goal.id, s.number)?.let { text("Note: ${it.text}", 13.5f, color = ink) } else null, where).grow(), tag).apply {
+            lines += Line(at, row(column(text(name, 16f, Weight.BOLD, ink), text(sub, 13.5f, color = ink), if (s.status == null) state.note(s.goal.id, s.number)?.let { text("Note: ${it.text}", 13.5f, color = ink) } else null, *where.toTypedArray()).grow(), tag).apply {
                 box(if (missed) Colors.PAPER else tone.fill, 14, if (missed) Colors.RED else if (s === next) Colors.INK else null); pad(14, 9)
                 tap("$name at ${Words.time(at)}, $sub") { Sheets.session(app, s) }
             })
         }
         for ((k, g) in planner.skippedOn(date)) if (date >= today) {
-            val at = (state.moves[k.slot]?.at ?: g.timeOn(date.dayOfWeek)) ?: continue
+            val at = (state.moves[k.slot]?.at ?: g.timeOn(state.settings.weekday(date))) ?: continue
             lines += Line(at, row(text(if (g.isHabit) "${g.spec.name} is left out" else "${g.spec.name} goes to the next session", 14.5f, color = Colors.MUTED).grow(), pill("Put it back", Colors.PALE) { app.change("${g.spec.name} is back") { Actions.putBack(it, k.slot) } }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }, gap = 8)
                 .box(Colors.PAPER, 14, Colors.DASHED, dashed = true).pad(14, 5))
         }
@@ -249,7 +259,8 @@ class WeekScreen(app: MainActivity, private var monday: LocalDate = app.state.se
                 if (chips.childCount == 0) chips.addView(note(if (d in state.settings.daysOff) "Day off" else "Free").pad(0, 6))
                 val name = column(text(Words.day(d.dayOfWeek), 14f, Weight.BOLD), text("${d.dayOfMonth}", 20f, Weight.HEAVY)).apply { layoutParams = LinearLayout.LayoutParams((dp(44) * resources.configuration.fontScale.coerceAtLeast(1f)).toInt(), WRAP_CONTENT); if (d == today) { box(Colors.ACCENT, 12); pad(7, 4) } else pad(7, 4) }
                     .tap("Open ${Words.dateLong(d)}") { app.reset(TodayScreen(app, d)) }
-                add(row(name, chips.grow(), gap = 10).apply { gravity = Gravity.TOP }.pad(0, 9)); add(line())
+                val holiday = state.settings.holiday(d)?.let { note(it.name).pad(0, 2) }
+                add(row(name, (if (holiday == null) chips else column(chips, holiday)).grow(), gap = 10).apply { gravity = Gravity.TOP }.pad(0, 9)); add(line())
             }
             if (planner.state.extras.any { it.date in monday..end }) add(note("A black outline marks a session that was added to catch up."), 10)
         }
@@ -284,6 +295,8 @@ class MonthScreen(app: MainActivity, private var first: LocalDate) : Screen(app)
             val ends = state.goals.filter { it.active && !it.isHabit }.map(planner::forecast).filter { f -> !f.finished && f.onSchedule?.let { it >= first && it < next } == true }.sortedBy { it.onSchedule }
             val events = state.events.filter { it.date >= first && it.date < next }.sortedBy { it.date }
             if (ends.isNotEmpty()) { add(heading("Finishes this month"), 18); for (f in ends) add(line(f.goal.spec.name, f.onSchedule!!, Colors.of(f.goal, state.goals).dot), 8) }
+            val holidays = state.settings.holidays(first, next.minusDays(1))
+            if (holidays.isNotEmpty()) { add(heading("Holidays"), 18); for (h in holidays) add(line(h.name, h.date, Colors.LINE), 8) }
             if (events.isNotEmpty()) { add(heading("Also in this month"), 18); for (e in events) add(line(e.name, e.date, Colors.FIXED_DOT), 8) }
         }
         val moves = row(arrow(Icon.BACK, "Month before") { first = first.minusMonths(1); app.refresh(true) }, arrow(Icon.NEXT, "Next month") { first = first.plusMonths(1); app.refresh(true) }, gap = 0)
@@ -300,11 +313,12 @@ class MonthScreen(app: MainActivity, private var first: LocalDate) : Screen(app)
         if (d.month != first.month) return@run View(context)
         val sessions = planner.sessionsOn(d).filter { it.at != null || it.status != null }
         val now = d == today
-        column(text("${d.dayOfMonth}", 15f, if (now) Weight.HEAVY else Weight.SEMI, center = true)).apply {
+        val holiday = state.settings.holiday(d)
+        column(text("${d.dayOfMonth}", 15f, if (now) Weight.HEAVY else Weight.SEMI, if (holiday != null) Colors.RED else Colors.INK, center = true)).apply {
             gravity = Gravity.CENTER_HORIZONTAL; if (now) box(Colors.CREAM, 12, Colors.ACCENT); pad(0, 5)
             // What was missed is grey. A very full day shows its first eight.
             for (l in sessions.take(8).chunked(4)) add(row(*l.map { dot(if (it.status == Status.MISSED) Colors.LINE else Colors.of(it.goal, state.goals).dot, 7) }.toTypedArray(), gap = 3).apply { gravity = Gravity.CENTER }, 4)
-        }.tap("${Words.dateLong(d)}, ${if (sessions.isEmpty()) "nothing planned" else Words.count(sessions.size, "session")}") { app.reset(TodayScreen(app, d)) }
+        }.tap("${Words.dateLong(d)}, ${holiday?.let { "${it.name}, " }.orEmpty()}${if (sessions.isEmpty()) "nothing planned" else Words.count(sessions.size, "session")}") { app.reset(TodayScreen(app, d)) }
     }
 
     private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
@@ -385,13 +399,14 @@ class GoalScreen(app: MainActivity, private val id: Int) : Screen(app) {
             add(setting("Days", Words.days(g.days).replaceFirstChar { it.uppercase() }) { Sheets.days(app, g) }, 8)
             add(setting("Time", Words.timeOf(g.spec).replaceFirstChar { it.uppercase() }) { Sheets.time(app, g) }, 8)
             add(setting("Length", Words.length(g.length)) { Sheets.length(app, g) }, 8)
+            g.spec.extra?.takeIf { it.until >= today }?.let { x -> add(note("Extra sessions ${x.at.toSortedMap().entries.joinToString(" and ") { (d, t) -> "${Words.day(d)} ${Words.time(t)}" }}, until ${Words.date(x.until)}."), 8) }
             if (!g.isHabit) add(setting("Sessions", "${g.total}${if (g.added != 0) " (${if (g.added > 0) "+" else ""}${g.added} in the app)" else ""}") { Sheets.extraClasses(app, g) }, 8)
             if (!g.isHabit) add(setting("All sessions", "${planner.forecast(g).done} done") { app.show(SessionsScreen(app, g.id)) }, 8)
             if (!g.isHabit) add(setting("Needed for", g.spec.milestone ?: "nothing yet") { Sheets.milestone(app, g) }, 8)
             add(setting("Backup plan", g.spec.backup?.text ?: "none yet") { Sheets.backup(app, g) }, 8)
             // What comes next, and where to practise it.
             (0L..60L).firstNotNullOfOrNull { n -> planner.sessionsOn(today.plusDays(n)).firstOrNull { it.goal.id == g.id && it.status == null } }?.let { s ->
-                Sheets.run { sources(app, s.sources, allSources) { allSources = true; app.refresh() } }?.let {
+                Sheets.run { sources(app, s, allSources) { allSources = true; app.refresh() } }?.let {
                     add(heading("Next: ${s.topic ?: Alerts.label(s)}"), 18); add(it, 8)
                 }
             }
@@ -538,7 +553,7 @@ class PlansScreen(app: MainActivity) : Screen(app) {
 
     companion object {
         fun restore(app: MainActivity, text: String) {
-            val s = try { StateJson.read(text) } catch (e: IllegalArgumentException) { app.toast(e.message ?: "Couldn’t read this backup."); return }
+            val s = try { Actions.adoptHolidays(StateJson.read(text), app.planner.today) } catch (e: IllegalArgumentException) { app.toast(e.message ?: "Couldn’t read this backup."); return }
             fun use() { app.reset(if (s.setUp) TodayScreen(app) else StartScreen(app)); app.change("Backup restored") { s }; if (s.setUp) app.askForAlerts() }
             if (app.state.goals.isEmpty()) use() else Sheets.confirm(app, "Restore this backup?", "It replaces the ${Words.count(app.state.goals.size, "goal")} on this phone with the ${s.goals.size} in the backup.", "Restore") { use() }
         }

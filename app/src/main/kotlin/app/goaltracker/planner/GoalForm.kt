@@ -7,6 +7,7 @@ import app.goaltracker.core.AppState
 import app.goaltracker.core.GoalKind
 import app.goaltracker.core.GoalSpec
 import app.goaltracker.core.Planner
+import app.goaltracker.core.Source
 import app.goaltracker.core.Words
 import java.time.DayOfWeek
 
@@ -15,6 +16,7 @@ class GoalForm(app: MainActivity) : Screen(app) {
     private var kind = GoalKind.COURSE
     private var name = ""
     private var topics = ""
+    private var where = ""
     private var total = 20
     private var length = 60
     private var days: Set<DayOfWeek> = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)
@@ -29,8 +31,10 @@ class GoalForm(app: MainActivity) : Screen(app) {
 
     private fun spec(): GoalSpec {
         val t = if (kind == GoalKind.COURSE) lines() else emptyList()
-        return GoalSpec(name.trim(), kind, if (kind == GoalKind.COURSE) maxOf(total, t.size) else null, length, days, at = at, start = start.takeIf { it > today }, titles = t)
+        return GoalSpec(name.trim(), kind, if (kind == GoalKind.COURSE) maxOf(total, t.size) else null, length, days, at = at, start = start.takeIf { it > today }, titles = t, places = place())
     }
+
+    private fun place(): Map<Int, List<Source>> = where.trim().let { w -> if (w.isEmpty()) emptyMap() else mapOf(0 to listOf(if (Regex("https?://\\S+\\.\\S+").matches(w)) Source(w.substringAfter("://").trimEnd('/'), w) else Source(w))) }
 
     override fun build(): View = ui.run {
         // Redrawn alone, so that the text fields keep what is being typed.
@@ -53,6 +57,8 @@ class GoalForm(app: MainActivity) : Screen(app) {
             add(setting("Time", at?.let(Words::time) ?: "When there is room") { pickTime(at ?: (18 * 60)) { at = it; app.refresh() } }, 16)
             if (at != null) add(second("Let the app choose the time") { at = null; app.refresh() }, 8)
             add(setting("Starts", if (start <= today) "Today" else Words.dateYear(start, today)) { pickDate(start, today) { start = it; app.refresh() } }, 8)
+            add(text("Where you do it", 15f, Weight.SEMI), 16)
+            add(field("A place, a book or a web address, or leave it empty", where) { where = it }, 6)
             if (kind == GoalKind.COURSE) {
                 add(text("Topics, one on each line", 15f, Weight.SEMI), 16)
                 add(field("You can leave this empty", topics, 4) { topics = it; told() }, 6)

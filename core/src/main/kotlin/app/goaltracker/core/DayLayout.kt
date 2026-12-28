@@ -37,7 +37,7 @@ class DayLayout(private val settings: Settings, events: List<Event>) {
             }
         }
         add(settings.sleep.from, settings.sleep.to, "Sleep", Kind.SLEEP, today = true, yesterday = true)
-        for (b in settings.fixed) add(b.from, b.to, b.name, Kind.FIXED, date.dayOfWeek in b.days, date.minusDays(1).dayOfWeek in b.days)
+        for (b in settings.fixed) add(b.from, b.to, b.name, Kind.FIXED, settings.weekday(date) in b.days, settings.weekday(date.minusDays(1)) in b.days)
         for (e in eventsByDate[date].orEmpty()) add(e.from, e.to, e.name, Kind.EVENT, today = true, yesterday = false)
         for (e in eventsByDate[date.minusDays(1)].orEmpty()) if (e.to < e.from) add(Busy(0, e.to, e.name, Kind.EVENT))
     }.sortedBy { it.from }

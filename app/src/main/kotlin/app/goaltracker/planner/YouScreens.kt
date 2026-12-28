@@ -54,6 +54,7 @@ class YouScreen(app: MainActivity) : Screen(app) {
 
             add(heading("Your day"), 24)
             add(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, 8)
+            add(setting("Holidays", s.calendar?.label ?: "None") { app.show(HolidaysScreen(app)) }, 8)
             add(label("First day of the week"), 14)
             add(choice(listOf(DayOfWeek.MONDAY to "Mon", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun"), s.weekStart) { d -> set { it.copy(weekStart = d) } }, 6)
             add(label("Clock"), 14)

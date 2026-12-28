@@ -91,7 +91,7 @@ class FocusScreen(app: MainActivity, private val slot: String) : Screen(app) {
             if (s != null) {
                 s.topics.forEachIndexed { i, t -> add(heading(t), if (i == 0) 22 else 6) }
                 state.note(s.goal.id, s.number)?.let { add(text(it.text).box(Colors.CREAM, 16).pad(16, 12), 10) }
-                Sheets.run { sources(app, s.sources, all) { all = true; app.refresh() } }?.let { add(it, 14) }
+                Sheets.run { sources(app, s, all) { all = true; app.refresh() } }?.let { add(it, 14) }
             }
         }
         frame(r?.name ?: s?.let(Alerts::label) ?: "Timer", null, body, main(if (r == null) "Answer" else "I’m done") { Focus.stop(app); app.back(); s?.let { Sheets.session(app, it, ended = true) } }, app::back)
