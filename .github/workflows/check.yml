@@ -10,20 +10,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "21" }
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build every variant with a key made for this run only
+      - name: Get the released files, as a phone does
         run: |
-          mkdir -p apk
-          bash tools/make-signing-key.sh "$RUNNER_TEMP/trial" > /dev/null
-          ls "$RUNNER_TEMP/trial"
-          export SIGNING_KEY_FILE="$RUNNER_TEMP/trial/key.p12" SIGNING_STORE_PASSWORD; base64 -d < "$RUNNER_TEMP/trial/SIGNING_KEY.txt" > "$SIGNING_KEY_FILE"; SIGNING_STORE_PASSWORD=$(tr -d '[:space:]' < "$RUNNER_TEMP/trial/SIGNING_PASSWORD.txt")
-          for v in final again usage control; do
-            git checkout -q -- app; python3 tools/scan/variant.py $v
-            ./gradlew :app:assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk apk/$v.apk
-          done
+          mkdir -p apk; u=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/updates
+          curl -fsSL -o apk/new.apk $u/goal-tracker-1.4.16.apk; curl -fsSL -o apk/before.apk $u/goal-tracker-1.4.14.apk || curl -fsSL -o apk/before.apk https://github.com/$GITHUB_REPOSITORY/releases/download/v1.4.14/goal-tracker.apk
           sha256sum apk/*
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: apk }
@@ -33,7 +23,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { v: [final, again, usage, control] }
+      matrix: { v: [fresh, fresh2, over, over2] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -51,7 +41,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash tools/scan/scan.sh apk/${{ matrix.v }}.apk scan-${{ matrix.v }}
+          script: bash tools/scan/scan.sh apk/new.apk scan-${{ matrix.v }} ${{ matrix.v }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "scan-${{ matrix.v }}", path: "scan-${{ matrix.v }}" }

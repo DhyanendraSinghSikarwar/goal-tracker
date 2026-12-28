@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs one file on an emulator with the Play Store, as a person would, and writes down what the phone says.
 set -uo pipefail
-APK=$1; OUT=$2; mkdir -p "$OUT"
+APK=$1; OUT=$2; V=${3:-x}; mkdir -p "$OUT"
 adb() { timeout 60 "$(type -P adb)" "$@" </dev/null; }
 screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml; }
 words() { screen | grep -oE ' (text|content-desc)="[^"]+"' | cut -d'"' -f2 | paste -sd'|'; }
@@ -14,6 +14,7 @@ for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
     if a.get("text","").lower()==w or a.get("content-desc","").lower()==w: hit=a["bounds"]
 if hit: l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1"); [ -n "$at" ] || return 1; echo "Tapped: $1"; adb shell input tap $at; sleep 2; }
 adb shell getprop ro.build.version.release; adb shell dumpsys package com.google.android.gms | grep versionName | head -1; adb shell dumpsys package com.android.vending | grep versionName | head -1
+case "$V" in over*) adb shell settings put global verifier_verify_adb_installs 0; adb install -r apk/before.apk; adb shell dumpsys package app.goaltracker.planner | grep versionName;; esac
 adb shell settings put global package_verifier_enable 1; adb shell settings put global package_verifier_user_consent 1; adb shell settings put global verifier_verify_adb_installs 1
 adb logcat -G 16M; sleep 170
 adb push "$APK" /sdcard/Download/app.apk
@@ -33,10 +34,13 @@ for i in $(seq 1 60); do
     *"Scan app"*) tap "Scan app";;
     *"app scan"*|*"hasn’t seen"*|*"unknown to Play Protect"*) tap "More details"; tap "Scan app" || tap "Send for a security check" || tap "Send";;
     *"Do you want to install"*|*"nstall this app"*) tap Install;;
+    *"Do you want to update"*|*"pdate this app"*) tap Update;;
     *"Continue"*) tap Continue;;
   esac
   sleep 3
 done
-echo "RESULT $(basename "$APK" .apk): $result" | tee "$OUT/result.txt"
+if [ "$result" = SAFE ]; then tap Install || tap Update; sleep 12; shot after; fi
+echo "Now installed: $(adb shell dumpsys package app.goaltracker.planner | grep versionName | tr -d ' ')"
+echo "RESULT $V: $result" | tee "$OUT/result.txt"
 adb logcat -d > "$OUT/log.txt"; grep -E "VerifyApps|JIT scan|Verification package|VerificationCheck|generic_malware|threatType|POTENTIALLY" "$OUT/log.txt" | cut -c1-400 | head -40
 exit 0
