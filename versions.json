@@ -2,6 +2,21 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 24,
+   "name": "1.4.18",
+   "date": "2026-12-29",
+   "file": "goal-tracker-1.4.18.apk",
+   "size": 1181691,
+   "sha256": "de08b9573d55a13582208242e58bf87ba0c801020652504d0207980e0805ac7f",
+   "minSdk": 26,
+   "notes": [
+    "The page \"You\" is short now: your profile, your plans, the tools, and five groups of settings",
+    "\"Your day\": hours, days off, holidays, first day of the week, clock. \"Appearance\": day layout, theme, colour, text size, home screen",
+    "\"Alerts\": everything the app can tell you, and when it stays silent. \"Backup and data\": save, restore, delete. \"Help and about\": answers, updates, version",
+    "Nothing is gone. \"Day layout\" is under \"Appearance\" now"
+   ]
+  },
+  {
    "code": 23,
    "name": "1.4.17",
    "date": "2026-12-28",
