@@ -2,6 +2,19 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 22,
+   "name": "1.4.16",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.16.apk",
+   "size": 1105027,
+   "sha256": "c8739b74be394c5b0ff5b5f8cbbc6febc6fe459f676186510794d34f7c4bb389",
+   "minSdk": 26,
+   "notes": [
+    "Six more ways to see your day: a calmer full day, a day line, parts of the day, the week on top, a clearer now and next, and big cards",
+    "All eleven are under You, in \"Day layout\", in three groups with a small drawing of each. The one you use stays until you choose another"
+   ]
+  },
+  {
    "code": 20,
    "name": "1.4.14",
    "date": "2026-12-28",
