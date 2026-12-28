@@ -61,7 +61,8 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(choice(listOf(false to "6:30 PM", true to "18:30"), s.clock24) { on -> set { it.copy(clock24 = on) } }, 6)
 
             add(heading("Look"), 24)
-            add(label("Theme"), 8)
+            add(setting("Day layout", state.look.day.label) { Sheets.layouts(app) }, 8)
+            add(label("Theme"), 14)
             fun look(change: (Look) -> Look) = app.change(null) { it.copy(look = change(it.look)) }
             add(choice(listOf(Theme.PHONE to "As my phone", Theme.LIGHT to "Light", Theme.DARK to "Dark"), state.look.theme) { t -> look { it.copy(theme = t) } }, 6)
             add(label("Colour"), 14)

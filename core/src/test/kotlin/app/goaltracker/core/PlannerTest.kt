@@ -621,7 +621,7 @@ class PlannerTest {
     }
 
     @Test fun `profile and settings are saved, and older saves get the defaults`() {
-        val a = fresh.copy(profile = Profile("Riya", "Pass the exam", d(6, 1), "abc"), look = Look(Theme.DARK, Accent.BLUE, TextSize.LARGE), settings = fresh.settings.copy(quiet = Range(1320, 420), weekStart = DayOfWeek.SUNDAY, clock24 = true))
+        val a = fresh.copy(profile = Profile("Riya", "Pass the exam", d(6, 1), "abc"), look = Look(Theme.DARK, Accent.BLUE, TextSize.LARGE, DayStyle.CLOCK), settings = fresh.settings.copy(quiet = Range(1320, 420), weekStart = DayOfWeek.SUNDAY, clock24 = true))
         assertEquals(a, StateJson.read(StateJson.write(a)))
         val old = org.json.JSONObject(StateJson.write(fresh)).apply { remove("profile"); remove("look"); getJSONObject("settings").apply { listOf("quietFrom", "quietTo", "weekStart", "clock24").forEach(::remove) } }
         assertEquals(fresh, StateJson.read(old.toString()))

@@ -35,7 +35,7 @@ object StateJson {
         put("notes", arr(s.notes) { n -> obj("goal" to n.goalId, "number" to n.number, "title" to n.title, "date" to n.date.toString(), "text" to n.text) })
         put("todos", arr(s.todos) { t -> obj("id" to t.id, "text" to t.text, "date" to t.date.toString(), "done" to t.done?.toString()) })
         put("profile", obj("name" to s.profile.name, "goal" to s.profile.goal, "date" to s.profile.date?.toString(), "picture" to s.profile.picture))
-        put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name))
+        put("look", obj("theme" to s.look.theme.name, "accent" to s.look.accent.name, "text" to s.look.text.name, "day" to s.look.day.name))
         put("settings", s.settings.let { x ->
             obj("sleepFrom" to x.sleep.from, "sleepTo" to x.sleep.to, "free" to x.freeMinutes, "alert" to x.alertMinutes, "askAfter" to x.askAfter, "tests" to x.shortTests,
                 "quietFrom" to x.quiet?.from, "quietTo" to x.quiet?.to, "weekStart" to x.weekStart.name, "clock24" to x.clock24, "morning" to x.morning,
@@ -83,7 +83,7 @@ object StateJson {
                 x.str("calendar")?.let { pick(it, HolidayCalendar.NONE) }, readHolidays(x, "ownHolidays"), x.strings("notHolidays").map(LocalDate::parse).toSet(), pick(x.str("holidayAs"), d.holidayAs))
         } ?: Settings(),
         profile = o.optJSONObject("profile")?.let { Profile(it.optString("name"), it.optString("goal"), it.date("date"), it.str("picture")) } ?: Profile(),
-        look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL)) } ?: Look(),
+        look = o.optJSONObject("look")?.let { x -> Look(pick(x.str("theme"), Theme.PHONE), pick(x.str("accent"), Accent.YELLOW), pick(x.str("text"), TextSize.NORMAL), pick(x.str("day"), DayStyle.FULL)) } ?: Look(),
         setUp = o.optBoolean("setUp", false),
         nextId = o.optInt("nextId", 1),
     )

@@ -11,8 +11,17 @@ enum class Accent(val label: String, val color: Int) {
 
 enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.9f), NORMAL("Normal", 1f), LARGE("Large", 1.15f) }
 
+/** How a day is laid out. What a session can do is the same in each one. */
+enum class DayStyle(val label: String, val about: String) {
+    FULL("Full day", "Everything in order: sessions, fixed hours and free time"),
+    SHORT("Short list", "One line for each session. A tap shows all of it"),
+    FOCUS("Now and next", "The session of the moment in large, the others below"),
+    GRID("Time grid", "As in a calendar: blocks as long as they take"),
+    CLOCK("Day clock", "24 hours as a ring, and one session under it"),
+}
+
 /** How the app looks. It is saved with everything else. */
-data class Look(val theme: Theme = Theme.PHONE, val accent: Accent = Accent.YELLOW, val text: TextSize = TextSize.NORMAL)
+data class Look(val theme: Theme = Theme.PHONE, val accent: Accent = Accent.YELLOW, val text: TextSize = TextSize.NORMAL, val day: DayStyle = DayStyle.FULL)
 
 /** One goal's colours: a strong one for bars, a quiet one behind text, and the text on it. */
 data class Tone(val dot: Int, val fill: Int, val text: Int)

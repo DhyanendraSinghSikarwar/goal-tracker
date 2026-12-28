@@ -2,6 +2,12 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.13 (28 Dec 2026)
+- Four calmer ways to see your day, beside the one you know: a short list, now and next, a time grid, and a day clock
+- In the short list, each session is one line. A tap opens everything about it
+- Tap "Change the layout" under your day, or "Day layout" under "You". Your day stays as it is until you do
+- Gentle movement when a day opens and when you finish a session. It stops if animations are off on your phone
+
 ## 1.4.12 (28 Dec 2026)
 - Public holidays: on a holiday, your day follows your weekend. Your finish dates move along, and nothing counts as late
 - The holidays of Telangana for 2027 are in. Choose another list, or none, under "You"

@@ -44,6 +44,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `GoalForm.kt`: a goal without a file, and the list of all its sessions. Such goals share one plan with the source `BY_HAND`
   - `Backup.kt`: the daily copy in a folder the person chose. It only deletes its own files
   - `SetupScreens.kt`, `MainScreens.kt`, `Sheets.kt`: the screens. `Ui.kt`: colours, fonts and building blocks
+  - `DayViews.kt`: the four layouts of a day beside the full one (`DayStyle` in `Palette.kt`), and `Motion`, every movement in the app. Each layout must lead to all of a session: its answer, its sheet, its places and its sources. Movement goes through `Motion`, which stands still when animations are off on the phone. `Motion.still` is for the tests
 - `docs/plan-file/`: the format guide, the template, and the prompts for an assistant. All ship inside the app, so change them together with `PlanParser.kt`. The app takes the two ````text blocks out of `CREATE_SCHEDULE_PROMPT.md`, so keep them. The prompt for changes tells the assistant to keep goal and session names, because marks follow them.
 
 To add something a person can do: write it in `Actions.kt` with a test, then add a screen that shows the moved dates before saving (`Sheets.kt` has the pattern) and saves through `app.change(...)`, which gives an Undo.

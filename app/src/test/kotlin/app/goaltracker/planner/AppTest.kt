@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import app.goaltracker.core.DayStyle
+import app.goaltracker.core.Event
 import app.goaltracker.core.Settings
 import app.goaltracker.core.HolidayCalendar
 import app.goaltracker.core.Accent
@@ -117,6 +119,7 @@ class AppTest {
         Updater.run = { } // no test reaches the internet
         AutoBackup.forget(); AutoBackup.run = { it() }
         GuideScreen.seen(context) // it has its own test
+        Motion.still = true
     }
 
     @After fun stop() { if (::control.isInitialized) control.pause().stop().destroy(); Store.forget() }
@@ -192,6 +195,114 @@ class AppTest {
         control.pause().stop().destroy(); fresh(); launch(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "## Goal: Chess")); expect("Paste a plan")
     }
 
+    // ---- layouts ----
+
+    private val busyDay = """
+        # Plan: Riya
+        ## Goal: Spanish classes
+        - Where: [Spanish course page, unit 3](https://example.org/spanish)
+        - Sessions: 24
+        - Length: 45 min
+        - Days: daily
+        - Time: 18:15
+        ### Sessions
+        1. Introduce yourself
+        2. Talk about your work
+        3. Order food
+        4. Ask the way
+        ## Goal: Math practice
+        - Where: the library, second floor
+        - Practise from: [Exercise book, chapter 4](https://example.org/math); [Old exam papers](https://example.org/exams)
+        - Sessions: 60
+        - Length: 1 h 30 min
+        - Days: daily
+        - Time: 7:00
+        ### Sessions
+        1. Fractions
+        2. Equations with one unknown
+        3. Straight lines
+        ## Goal: Piano
+        - Sessions: 30
+        - Length: 30 min
+        - Days: daily
+        - Time: 20:00
+        ## Habit: Evening walk
+        - Length: 30 min
+        - Days: daily
+        - Time: 21:00
+        ## My day
+        - Sleep: 11 PM to 6:30 AM
+        - Travel: daily, 9 AM to 10 AM
+        - Office: daily, 10 AM to 6 PM
+    """.trimIndent()
+
+    private fun day(style: DayStyle, on: LocalDate, look: Look = Look()) {
+        Store.set(context, Store.get(context).copy(look = look.copy(day = style))); app.reset(TodayScreen(app, on)); idle()
+    }
+
+    /** In each layout every session can be reached, with its place and all its choices. */
+    @Test fun `each layout leads to all of a session`() {
+        val tomorrow = today.plusDays(1)
+        Store.set(context, stateWith(busyDay)); launch()
+        for (style in DayStyle.entries) {
+            day(style, tomorrow); shot("130-${style.name.lowercase()}")
+            for (n in listOf("Spanish classes 2", "Math practice 2", "Piano 2", "Evening walk")) {
+                day(style, tomorrow)
+                val v = all().mapNotNull { it.contentDescription?.toString() }.firstOrNull { it.startsWith("$n at ") || it.startsWith("$n, ") }
+                assertNotNull("$n is missing in $style: ${texts()}", v); tap(v!!)
+                if (style == DayStyle.SHORT || style == DayStyle.CLOCK) { shot("131-${style.name.lowercase()}-open"); if (n.startsWith("Math")) { expect("the library, second floor"); expect("Old exam papers"); expect("Equations with one unknown") }; tap("Move, swap or change") }
+                expect("Pick another day or time"); expect("I can’t do this one"); if (n.startsWith("Math")) { expect("the library, second floor"); expect("I need one more session"); expect("Do two classes in it"); expect("Swap with another session") }
+                app.closeSheet()
+            }
+        }
+    }
+
+    @Test fun `a layout is chosen in Today or in You, and stays`() {
+        Store.set(context, stateWith(busyDay)); launch()
+        assertEquals(DayStyle.FULL, app.state.look.day); tap("Change the layout"); shot("132-choose"); tap("Short list. One line for each session. A tap shows all of it"); assertEquals(DayStyle.SHORT, app.state.look.day); assertFalse(sees("Free, "))
+        tap("Undo"); assertEquals(DayStyle.FULL, app.state.look.day)
+        tap("You"); tap("Day layout, Full day"); tap("Day clock. 24 hours as a ring, and one session under it"); expect("0 of 4")
+        assertEquals(DayStyle.CLOCK, StateJson.read(StateJson.write(app.state)).look.day)
+        // A save from before has the full day.
+        assertEquals(DayStyle.FULL, StateJson.read(StateJson.write(app.state).replace(",\"day\":\"CLOCK\"", "")).look.day)
+    }
+
+    @Test fun `marks, one open row and holidays work in the short list`() {
+        Store.set(context, stateWith(busyDay)); launch(); day(DayStyle.SHORT, today)
+        val rows = { n: String -> all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith(n) } }
+        tap(rows("Spanish classes 1")); expect("Introduce yourself"); tap(rows("Math practice 1")); expect("Fractions"); assertFalse(sees("Introduce yourself"))
+        tap("Completed"); assertEquals(1, app.state.marks.size); shot("133-short-done")
+        app.change(null) { Actions.makeHoliday(it, monday.plusDays(9), "Village fair", today) }
+        for (style in DayStyle.entries) { day(style, monday.plusDays(9)); expect("Village fair"); expect("A holiday, so this day follows your Saturday") }
+        // An appointment is there in each one, too.
+        app.change(null) { it.copy(events = listOf(Event(900, "Dentist", today.plusDays(1), 19 * 60 + 5, 19 * 60 + 35))) }
+        for (style in DayStyle.entries) { day(style, today.plusDays(1)); assertTrue("$style", all().any { it.contentDescription?.toString() == "Dentist, change" }); shot("134-${style.name.lowercase()}-event") }
+    }
+
+    @Test fun `the layouts can be read in dark, in light and with large text`() {
+        Store.set(context, used()); launch()
+        for (style in DayStyle.entries) for (dark in listOf(false, true)) for (size in listOf(TextSize.NORMAL, TextSize.LARGE)) for (on in listOf(today, today.minusDays(1), today.plusDays(2))) {
+            day(style, on, Look(if (dark) Theme.DARK else Theme.LIGHT, Accent.BLUE, size)); shot("135-${style.name.lowercase()}-${if (dark) "dark" else "light"}-${size.name.lowercase()}-${on.toEpochDay() - today.toEpochDay()}")
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) fun `the layouts fit on small phones with large text`() {
+        Store.set(context, stateWith(busyDay)); launch()
+        for (style in DayStyle.entries) { day(style, today); shot("small-day-${style.name.lowercase()}"); day(style, today.plusDays(1)); all().mapNotNull { it.contentDescription?.toString() }.firstOrNull { it.startsWith("Math practice") }?.let(::tap); shot("small-day-${style.name.lowercase()}-open"); app.closeSheet() }
+        Sheets.layouts(app); idle(); shot("small-layouts")
+    }
+
+    @Test fun `movement ends with everything in its place`() {
+        Motion.still = false
+        Store.set(context, stateWith(busyDay)); launch()
+        for (style in DayStyle.entries) {
+            day(style, today.plusDays(1)); tap("Next day"); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2)); layout()
+            for (v in all()) { assertEquals("$style ${v.contentDescription}", 1f, v.alpha); assertEquals(0f, v.translationX); assertEquals(0f, v.translationY) }
+        }
+        day(DayStyle.SHORT, today.plusDays(1)); tap(all().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith("Math practice") }); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2)); layout(); expect("Equations with one unknown")
+        for (v in all()) assertEquals(1f, v.alpha)
+    }
+
     // ---- holidays ----
 
     @Test fun `any day can become a holiday, and stop being one`() {
@@ -255,7 +366,7 @@ class AppTest {
     @Test fun `help answers and opens the right place`() {
         Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
         val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") }
-        assertEquals(11, asked.size)
+        assertEquals(12, asked.size)
         for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
         tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
         tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")

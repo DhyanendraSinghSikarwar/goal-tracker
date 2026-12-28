@@ -13,6 +13,7 @@ import app.goaltracker.core.DayPart
 import app.goaltracker.core.Event
 import app.goaltracker.core.Field
 import app.goaltracker.core.FixedBlock
+import app.goaltracker.core.DayStyle
 import app.goaltracker.core.Goal
 import app.goaltracker.core.Holiday
 import app.goaltracker.core.Planner
@@ -243,6 +244,20 @@ object Sheets {
         column(title("Delete everything?"), text("All plans, marks and notes go, and your name, hours and settings too. Backup files you saved stay where they are."),
             main("Save a backup first") { app.closeSheet(); app.saveBackup() }.top(12),
             second("Delete everything") { app.closeSheet(); Focus.stop(app); app.reset(StartScreen(app)); app.change("Everything is deleted") { AppState(look = it.look) } }, second("Cancel") { app.closeSheet() }, gap = 8)
+    }
+
+    /** How a day is laid out. The choice shows at once, with the way back. */
+    fun layouts(app: MainActivity): Unit = open(app) {
+        val c = column(title("Change the layout"), text("Every session keeps all its choices, one tap away."), gap = 4)
+        for (x in DayStyle.entries) {
+            val on = app.state.look.day == x
+            val sketch = Sketch(app, x).apply { layoutParams = LinearLayout.LayoutParams(dp(46), dp(60)) }
+            c.add(row(sketch, column(text(x.label, 16.5f, Weight.BOLD), text(x.about, 14.5f, color = Colors.MUTED), gap = 1).grow(), if (on) icon(Icon.YES, Colors.INK, 20) else null, gap = 14)
+                .box(if (on) Colors.CREAM else Colors.CARD, 16, if (on) Colors.INK else Colors.LINE).pad(14, 11).apply { isSelected = on }
+                .tap("${x.label}. ${x.about}") { app.reset(TodayScreen(app)); app.change(if (on) null else x.label) { it.copy(look = it.look.copy(day = x)) } }, 10)
+        }
+        c.add(second("Close") { app.closeSheet() }, 14)
+        c
     }
 
     fun quiet(app: MainActivity) {

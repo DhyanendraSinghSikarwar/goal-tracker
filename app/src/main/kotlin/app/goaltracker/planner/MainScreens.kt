@@ -10,6 +10,7 @@ import app.goaltracker.core.Actions
 import app.goaltracker.core.Alerts
 import app.goaltracker.core.CatchUp
 import app.goaltracker.core.DayLayout
+import app.goaltracker.core.DayStyle
 import app.goaltracker.core.Forecast
 import app.goaltracker.core.Goal
 import app.goaltracker.core.Range
@@ -22,26 +23,52 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** One whole day: sleep, fixed hours, sessions and free time, in order. */
-class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now()) : Screen(app) {
+class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen(app) {
+    var date = date
+        private set
     override val tab = Icon.TODAY
     private var followsToday = date == LocalDate.now()
+
+    // What is open in the layouts that leave things out.
+    var open: String? = null
+    var allSources = false
+    var earlier = false
+    /** Which way the day comes in: -1 from the left, 1 from the right, 0 from below. Null when it is only drawn again. */
+    private var enter: Int? = 0
+    private var before = emptySet<String>()
+    private var done = emptySet<String>()
+
+    fun choose(slot: String) { open = slot; allSources = false; app.refresh() }
+    /** True once, right after the person marked it. */
+    fun justDone(slot: String) = slot in done && slot !in before
 
     override fun build(): View = ui.run {
         if (followsToday) date = today
         val sessions = planner.sessionsOn(date)
+        val style = state.look.day
+        val now = sessions.filter { it.status == Status.DONE || it.status == Status.SHORT }.map { it.slot }.toSet()
+        before = if (enter != null) now else done
+        done = now
         val body = column().apply {
             if (date == today) notices()?.let { add(it) }
             holiday()?.let { add(it, if (childCount == 0) 0 else 10) }
-            add(shares(sessions), if (childCount == 0) 0 else 14)
+            if (style == DayStyle.FULL) add(shares(sessions), if (childCount == 0) 0 else 14)
             todos()?.let { add(it, 14) }
-            timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
+            if (style == DayStyle.FULL) timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
+            else {
+                val rows = DayViews(this@TodayScreen, sessions).rows(style, enter != null)
+                rows.forEachIndexed { i, v -> add(v, if (i == 0) (if (childCount == 0) 0 else 14) else if (style == DayStyle.SHORT) 0 else if (style == DayStyle.CLOCK) 14 else 4) }
+                enter?.let { Motion.enter(rows, it) }
+            }
             val lost = sessions.filter { it.at == null && it.status == null }
             for (s in lost) add(row(dot(Colors.of(s.goal, state.goals).dot), column(text("${s.goal.spec.name} doesn’t fit today", 16f, Weight.BOLD), note(s.shiftedFor?.let { "$it takes its time, and nothing else is free. It moves to the end." } ?: "No free time is left. It moves to the end."), gap = 2).grow())
                 .box(Colors.ROSE, 14).pad(14, 12).tap { Sheets.session(app, s) }, 8)
             if (sessions.isEmpty()) add(note(if (date in state.settings.daysOff) "A day off. Nothing is planned." else "No sessions on this day."), 12)
-            add(second("Something came up") { Sheets.cameUp(app, date) }, 16)
-            add(second("Add something to do") { Sheets.todo(app, null, date) }, 8)
+            val more = listOf("Something came up" to { Sheets.cameUp(app, date) }, "Add something to do" to { Sheets.todo(app, null, date) }, "Change the layout" to { Sheets.layouts(app) })
+            if (style == DayStyle.FULL) more.forEachIndexed { i, (label, go) -> add(second(label, go), if (i == 0) 16 else 8) }
+            else add(Flow(app, 8, 8).apply { for ((label, go) in more) addView(pill(label, Colors.PALE, action = go)) }, 20)
         }
+        enter = null
         val moves = row(arrow(Icon.BACK, "Day before") { go(-1) }, arrow(Icon.NEXT, "Next day") { go(1) }, gap = 0)
         moves.layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
         val label = when (date) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; today.minusDays(1) -> "Yesterday"; else -> Words.dayLong(date.dayOfWeek) }
@@ -73,7 +100,7 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
         }.toTypedArray())
     }
 
-    private fun go(days: Long) { date = date.plusDays(days); followsToday = date == today; app.refresh(true) }
+    private fun go(days: Long) { date = date.plusDays(days); followsToday = date == today; enter = if (days < 0) -1 else 1; open = null; allSources = false; earlier = false; app.refresh(true) }
 
     private fun arrow(icon: Icon, label: String, action: () -> Unit) = ui.run {
         FrameLayout(context).apply { addView(icon(icon), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }.tap(label, action)
@@ -165,14 +192,8 @@ class TodayScreen(app: MainActivity, private var date: LocalDate = LocalDate.now
             val at = s.at ?: continue
             val tone = Colors.of(s.goal, state.goals)
             val missed = s.status == Status.MISSED
-            val tag = when {
-                s.status == Status.DONE -> pill("Done", Colors.CARD, tone.text)
-                s.status == Status.SHORT -> pill("Short", Colors.CARD, tone.text)
-                s.status == Status.PART -> pill("Continues", Colors.CARD, tone.text)
-                missed -> pill("Missed", Colors.RED, Colors.ON_INK)
-                s === next -> pill(if (at <= now) "Now" else "Next", Colors.INK, Colors.ON_INK)
-                date == today && s.end!! <= now -> pill("Finished?", Colors.INK, Colors.ON_INK)
-                else -> null
+            val tag = DayViews.tag(s, date, today, now, s === next)?.let { (word, strong) ->
+                if (missed) pill(word, Colors.RED, Colors.ON_INK) else if (strong) pill(word, Colors.INK, Colors.ON_INK) else pill(word, Colors.CARD, tone.text)
             }?.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
             val name = Alerts.label(s)
             val sub = listOfNotNull(s.topic, if (s.continued) "goes on from last time" else if (s.again) "once more" else null, "until ${Words.time(s.end!!)}", s.shiftedFor?.let { "moved for $it" }, if (s.extra && s.status == null) "extra" else null).joinToString(" · ")
