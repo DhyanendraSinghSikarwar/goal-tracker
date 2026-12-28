@@ -402,7 +402,7 @@ class AppTest {
     @Test fun `help answers and opens the right place`() {
         Store.set(context, stateWith()); launch(); app.show(HelpScreen(app)); idle(); shot("94-help")
         val asked = texts().filter { it == "My hours changed" || it.endsWith("?") || it.startsWith("I ") || it.startsWith("My ") || it.startsWith("An ") || it.startsWith("A session took") }
-        assertEquals(13, asked.size)
+        assertEquals(14, asked.size)
         for (q in asked) { tap(q); shot("95-help-${asked.indexOf(q)}") }
         tap("My hours changed"); tap("Hours and days off"); expect("Your fixed hours"); tap("Back"); expect("My hours changed")
         tap("How do I change my plan?"); tap("Open plans"); expect("Add a plan")
@@ -880,6 +880,18 @@ class AppTest {
         open(gym); tap("Swap with another session"); shot("17e-swap"); tapPart("Gym, "); shot("17f-swap-two"); tap("Swap"); expect("changed places"); assertEquals(2, app.state.moves.size); tap("Undo")
         // A day that has the goal already offers to do both.
         app.show(TodayScreen(app)); idle()
+    }
+
+    @Test fun `a session done early leaves its place to the next one`() {
+        Store.set(context, stateWith()); launch(); val before = app.state; val tomorrow = today.plusDays(1)
+        fun spanish(d: LocalDate) = app.planner.sessionsOn(d).firstOrNull { it.goal.spec.name == "Spanish classes" && it.status == null }
+        val n = spanish(tomorrow)!!.number!!; val slot = spanish(tomorrow)!!.slot
+        Sheets.session(app, spanish(tomorrow)!!); idle(); expect("Spanish classes ${n + 1} takes this place"); shot("18-did-already"); tapPart("I did it already. At another time")
+        expect("When did you do it?"); tap("Yesterday"); shot("18-when"); tap("Save"); if (sees("Well done")) tap("No tests for this one")
+        assertEquals(n + 1, spanish(tomorrow)!!.number); assertEquals(slot, spanish(tomorrow)!!.slot); val m = app.state.marks.values.single(); assertEquals(n, m.number); assertEquals(today.minusDays(1), m.date)
+        tap("Undo"); assertEquals(before, app.state)
+        // The same from the other layouts, because they open the same sheet.
+        app.change(null) { it.copy(look = it.look.copy(day = DayStyle.entries.last())) }; idle(); Sheets.session(app, spanish(tomorrow)!!); idle(); tapPart("I did it already"); expect("When did you do it?"); app.closeSheet()
     }
 
     @Test fun `a day later the class is planned again until there is an answer`() {

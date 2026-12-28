@@ -60,6 +60,7 @@ class HelpScreen(app: MainActivity) : Screen(app) {
 
     private fun entries(): List<Entry> = if (!state.setUp) start() else listOf(
         Entry("I can’t do a session today", "Tap the session, then “I can’t do this one”. It goes to the next session of that goal, and the later ones move by one. A session without an answer does the same by itself.", "Open today") { app.reset(TodayScreen(app)) },
+        Entry("I did a session at another time", "Tap the one that is planned, then “I did it already”, and say when. Its place stays, and the next session comes there.", "Open today") { app.reset(TodayScreen(app)) },
         Entry("I need more time for a topic", "Tap the session, then “I need one more session”. The same class comes again the next time. If you stopped halfway, answer “No, continue next time” when the app asks."),
         Entry("A session took longer than planned", "Tap it, then “It took longer”, and set when it ended. If it ran into the next one, the app asks: do the time that is left and add a session for the rest, do all of it later, or leave it out that day."),
         Entry("Can I do two classes at once?", "Yes. Tap the session, then “Do two classes in it”. The finish date comes closer."),

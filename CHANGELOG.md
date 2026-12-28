@@ -2,6 +2,9 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.15 (28 Dec 2026)
+- Did a session at another time? Tap the one that is planned, then "I did it already", and say when. Its place stays, and the next session comes there
+
 ## 1.4.14 (28 Dec 2026)
 - A session took longer? Tap it, then "It took longer", and set its real times. The rest of the day moves along
 - When it runs into the next session, the app asks what to do: use the time that is left and add a session to finish it, do all of it later, or leave it out that day
