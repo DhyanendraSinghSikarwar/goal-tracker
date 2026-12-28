@@ -60,12 +60,16 @@ in_browser() {
   [ "$(opened | wc -l)" -gt "$before" ] || { echo "The browser didn't get the address."; exit 1; }
   if [ -n "$chrome" ]; then
     # The words of the browser change from one version to the next.
-    for i in $(seq 1 20); do
+    local spot l t r b now w; for i in $(seq 1 20); do
       if adb shell dumpsys package "$PKG" | grep "versionName=$1" > /dev/null; then break; fi
       now=$(screen || true)
-      for w in "Use without an account" "No thanks" "Got it" "Not now" "Download anyway" "Download" "Keep" "Open file" "Open" "Update" "Install"; do
-        if grep -F "text=\"$w\"" <<< "$now" > /dev/null; then tap "$w"; sleep 3; shot "9-browser-$i"; break; fi
+      for w in "Use without an account" "No thanks" "Got it" "Not now" "Download anyway" "Download" "Keep" "Open file" "Open" "Update" "Install" "goal-tracker-$1.apk"; do
+        # Tapped where it was just seen: the browser takes some of these away again after a few seconds.
+        spot=$(grep -oE "<node [^>]*text=\"$w\"[^>]*>" <<< "$now" | tail -1 | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ' || true)
+        if [ -n "$spot" ]; then echo "Tapping: $w"; read -r l t r b <<< "$spot"; adb shell input tap $(( (l+r)/2 )) $(( (t+b)/2 )); sleep 3; shot "9-browser-$i"; break; fi
       done
+      # The question whether to open the file is gone: open it from the list of downloads instead.
+      if [ -z "$spot" ] && [ $((i % 4)) = 0 ]; then adb shell am start -a android.intent.action.VIEW_DOWNLOADS > /dev/null || true; sleep 2; fi
       sleep 2
     done
   fi
