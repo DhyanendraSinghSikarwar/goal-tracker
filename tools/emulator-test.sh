@@ -213,7 +213,8 @@ wait_for "1 MD file in this place"; shot 8-github
 # Time in other apps. A person allows it in Android's settings; here that is one command. Then five minutes in one app pass its limit.
 find_text() { for _ in 1 2 3 4 5 6 7 8; do screen | grep -F "\"$1" > /dev/null && return 0; adb shell input swipe 500 1300 500 800; sleep 1; done; }
 SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
-open_app; tap "You"; find_text "Phone use"; tap "Phone use, Off"; wait_for "Only on this phone"; shot 8-use-off
+for _ in 1 2 3; do adb shell input keyevent KEYCODE_BACK; sleep 1; done # from the GitHub page back to "You"
+tap "You"; find_text "Phone use"; tap "Phone use, Off"; wait_for "Only on this phone"; shot 8-use-off
 tap "Open the setting"; sleep 4; shot 8-use-setting; screen | grep "Goal Tracker" > /dev/null || echo "::warning::Android's page for usage access doesn't show the app at once."
 adb shell appops set "$PKG" GET_USAGE_STATS allow; open_app
 if ! screen | grep "in your apps today" > /dev/null; then adb shell input keyevent KEYCODE_BACK; sleep 1; open_app; fi
@@ -230,7 +231,7 @@ for i in $(seq 1 140); do
 done
 shot 8-use-warning; [ "$WAITED" -le 380 ] || { echo "The warning came too late."; exit 1; }
 if [ "$SDK" -ge 31 ]; then adb shell settings put global low_power 0; adb shell dumpsys battery reset; fi
-open_app; tap "Today"; tap "You"; find_text "Phone use"; tap "Phone use*"; wait_for "in your apps today"; shot 8-use-day
+open_app; wait_for "in your apps today"; shot 8-use-day
 # When its time is over, the app asks about the session by itself, though it was updated in between.
 adb shell input keyevent KEYCODE_HOME
 for i in $(seq 1 75); do
@@ -286,5 +287,6 @@ if [ -z "$NEXT" ]; then
   adb shell am force-stop "$PKG"; open_app; wait_for "Your goals become a day"; shot 9-guide; tap "Skip"; wait_for "No plan yet"
 fi
 adb logcat -d > "$OUT/log.txt"
-if grep -q "FATAL EXCEPTION" "$OUT/log.txt"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
+# Only its own crashes count. The emulators' test browser has some too.
+if grep -A 1 "FATAL EXCEPTION" "$OUT/log.txt" | grep -q "Process: $PKG"; then echo "The app crashed."; grep -A 20 "FATAL EXCEPTION" "$OUT/log.txt"; exit 1; fi
 echo "All good."
