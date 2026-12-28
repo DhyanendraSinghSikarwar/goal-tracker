@@ -28,7 +28,8 @@ l,t,r,b=map(int,re.findall(r"\d+",hit)); print((l+r)//2,(t+b)//2)' "$1")
   adb shell input tap $at; sleep 1
 }
 
-open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"; }
+# Android 8 sometimes waits for ever when the app comes back over Android's own settings. What is on the screen is checked after this anyway.
+open_app() { adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity" || { echo "Opened without word that it is there."; adb shell am start -n "$PKG/app.goaltracker.planner.MainActivity"; }; }
 # Taps the first of these texts that is on the screen.
 any() { for _ in $(seq 1 30); do for w in "$@"; do if screen | grep -iE "text=\"$w\"" >/dev/null; then tap "$w"; return 0; fi; done; sleep 1; done; echo "Saw none of: $*"; wait_for "$1"; }
 

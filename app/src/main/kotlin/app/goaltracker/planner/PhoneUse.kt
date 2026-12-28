@@ -109,7 +109,8 @@ object PhoneUse {
         return if (Build.VERSION.SDK_INT >= 29) out.filter { it.app !in hidden } else out
     }
 
-    private fun homes(c: Context): Set<String> = c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).map { it.activityInfo.packageName }.toSet()
+    /** Android's settings hold a stand-in home screen for the first seconds after a start, with a priority below zero. Settings are an app like any other. */
+    private fun homes(c: Context): Set<String> = c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).filter { it.priority >= 0 }.map { it.activityInfo.packageName }.toSet()
 
     /** Every app with an icon, by name. */
     fun apps(c: Context): List<Pair<String, String>> = c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }.distinct().filter { it != c.packageName }.map { it to name(c, it) }.sortedBy { it.second.lowercase() }
