@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.goaltracker.core.Alerts
+import app.goaltracker.core.Evenings
 import app.goaltracker.core.Session
 
 /**
@@ -34,7 +35,7 @@ object Focus {
     }
 
     fun start(c: Context, s: Session) {
-        current(c)?.takeIf { it.slot == s.slot }?.let { return }
+        current(c)?.let { if (it.slot == s.slot) return; log(c, it) }
         val total = s.length * MINUTE
         save(c, Run(s.slot, Alerts.label(s), total, System.currentTimeMillis() + total, null))
     }
@@ -45,7 +46,13 @@ object Focus {
 
     fun more(c: Context) { current(c)?.let { r -> save(c, r.copy(total = r.total + 5 * MINUTE, end = r.end + 5 * MINUTE, left = r.left?.plus(5 * MINUTE))) } }
 
-    fun stop(c: Context) { prefs(c).edit().clear().commit(); alarm(c, null); Alarms.showTimer(c, null) }
+    /** The time that really ran, without the pauses, goes to its goal. */
+    private fun log(c: Context, r: Run) {
+        val goal = r.slot.substringBefore('|').toIntOrNull() ?: return; val minutes = ((r.total - r.left(System.currentTimeMillis())) / MINUTE).toInt()
+        if (minutes > 0) Store.update(c) { Evenings.studied(it, goal, java.time.LocalDate.now(), minutes) }
+    }
+
+    fun stop(c: Context, keep: Boolean = true) { if (keep) current(c)?.let { log(c, it) }; prefs(c).edit().clear().commit(); alarm(c, null); Alarms.showTimer(c, null) }
 
     private fun save(c: Context, r: Run) {
         prefs(c).edit().putString("slot", r.slot).putString("name", r.name).putLong("total", r.total).putLong("end", r.end).putLong("left", r.left ?: -1).commit()

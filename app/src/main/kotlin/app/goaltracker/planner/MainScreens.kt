@@ -7,6 +7,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.goaltracker.core.Actions
+import app.goaltracker.core.Cards
+import app.goaltracker.core.Evenings
+import app.goaltracker.core.Jobs
 import app.goaltracker.core.Alerts
 import app.goaltracker.core.CatchUp
 import app.goaltracker.core.DayLayout
@@ -54,6 +57,7 @@ class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen
         val body = column().apply {
             if (date == today) notices()?.let { add(it) }
             holiday()?.let { add(it, if (childCount == 0) 0 else 10) }
+            for ((j, r) in Jobs.on(state, date)) add(column(text("Interview: ${j.company}", 17f, Weight.BOLD), text(listOf(r.name, j.role).filter { it.isNotEmpty() }.joinToString(", "), 15f), gap = 2).box(Colors.CREAM, 18, Colors.ACCENT).pad(16, 12).tap("Interview: ${j.company}") { app.show(JobScreen(app, j.id)) }, if (childCount == 0) 0 else 10)
             if (style == DayStyle.FULL) add(shares(sessions), if (childCount == 0) 0 else 14)
             todos()?.let { add(it, 14) }
             if (style == DayStyle.FULL) timeline(sessions).forEachIndexed { i, v -> add(v, if (i == 0) 12 else 6) }
@@ -66,7 +70,8 @@ class TodayScreen(app: MainActivity, date: LocalDate = LocalDate.now()) : Screen
             for (s in lost) add(row(dot(Colors.of(s.goal, state.goals).dot), column(text("${s.goal.spec.name} doesn’t fit today", 16f, Weight.BOLD), note(s.shiftedFor?.let { "$it takes its time, and nothing else is free. It moves to the end." } ?: "No free time is left. It moves to the end."), gap = 2).grow())
                 .box(Colors.ROSE, 14).pad(14, 12).tap { Sheets.session(app, s) }, 8)
             if (sessions.isEmpty()) add(note(if (date in state.settings.daysOff) "A day off. Nothing is planned." else "No sessions on this day."), 12)
-            val more = listOf("Something came up" to { Sheets.cameUp(app, date) }, "Add something to do" to { Sheets.todo(app, null, date) })
+            val cards = if (date == today) Cards.due(state, today).size else 0
+            val more = listOfNotNull(if (cards > 0) "${Words.count(cards, "flashcard")} for today" to { app.show(CardsScreen(app)) } else null, "Something came up" to { Sheets.cameUp(app, date) }, "Add something to do" to { Sheets.todo(app, null, date) })
             if (style == DayStyle.FULL) more.forEachIndexed { i, (label, go) -> add(second(label, go), if (i == 0) 16 else 8) }
             else add(Flow(app, 8, 8).apply { for ((label, go) in more) addView(pill(label, Colors.PALE, action = go)) }, 20)
         }
@@ -500,14 +505,16 @@ class ReviewScreen(app: MainActivity, private var monday: LocalDate = app.state.
             if (week.isEmpty()) add(text(if (monday == now) "Nothing to look back at yet this week." else "Nothing was planned in this week."), 14)
             else {
                 val planned = week.sumOf { it.planned }; val done = week.sumOf { it.done }
-                add(column(text(if (done == 0) "0 h" else Words.length(done), 34f, Weight.HEAVY), text("done of ${Words.length(planned)} planned${if (monday == now) " so far" else ""}")).box(Colors.ACCENT, 20).pad(18, 14), 12)
+                val timer = Evenings.studied(state, monday, monday.plusDays(6)); val counted = timer.values.sum()
+                add(column(text(if (done == 0) "0 h" else Words.length(done), 34f, Weight.HEAVY), text("done of ${Words.length(planned)} planned${if (monday == now) " so far" else ""}"), if (counted > 0) text("${Words.length(counted)} counted by the timer", 16f, Weight.BOLD) else null).box(Colors.ACCENT, 20).pad(18, 14), 12)
                 for (w in week.sortedByDescending { it.planned }) add(column(
                     row(text(w.goal.spec.name, 16f, Weight.BOLD).grow(), text("${if (w.done == 0) "0" else Words.length(w.done)} of ${Words.length(w.planned)}", 16f, Weight.BOLD).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }),
-                    bar(listOf(Colors.of(w.goal, state.goals).dot to w.done.toFloat()), maxOf(w.planned, w.done).toFloat()), gap = 7).pad(0, 9).tap("${w.goal.spec.name}, ${Words.length(w.done)} of ${Words.length(w.planned)}") { app.show(GoalScreen(app, w.goal.id)) }, 4)
+                    bar(listOf(Colors.of(w.goal, state.goals).dot to w.done.toFloat()), maxOf(w.planned, w.done).toFloat()), timer[w.goal.id]?.let { note("${Words.length(it)} with the timer") }, gap = 7).pad(0, 9).tap("${w.goal.spec.name}, ${Words.length(w.done)} of ${Words.length(w.planned)}") { app.show(GoalScreen(app, w.goal.id)) }, 4)
             }
             if (monday == now) planner.behind()?.let { f ->
                 add(column(text("${f.goal.spec.name} is behind most", 18f, Weight.BOLD), text(if (f.neverAtPace) "At your pace it has no finish date." else "At your pace it finishes on ${Words.dateYear(f.expected!!, today)}, ${Words.count(f.daysLate, "day")} later than planned."), pill("See how to catch up", Colors.INK, Colors.ON_INK) { app.show(GoalScreen(app, f.goal.id)) }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).also { it.topMargin = dp(8) } }, gap = 6).box(Colors.CREAM, 20, Colors.ACCENT).pad(18, 16), 16)
             }
+            if (monday == now) EveningScreen.look(app)?.let { add(it, 16) }
             if (advice != null) {
                 add(column(text("${Words.dayLong(advice.from)}s don’t work for ${advice.goal.spec.name}", 18f, Weight.BOLD), text("You missed ${advice.missed} of ${advice.planned} in 4 weeks. ${Words.dayLong(advice.to)} has room${advice.at?.let { " at ${Words.time(it)}" } ?: ""}."), gap = 6).box(Colors.PALE, 20).pad(18, 16), 14)
                 add(main("Move it to ${Words.dayLong(advice.to)}") { app.change("${advice.goal.spec.name} moved to ${Words.dayLong(advice.to)}") { Actions.followEdits(it, Actions.moveEvery(it, advice.goal.id, advice.from, advice.to, advice.at), today) } }, 12)

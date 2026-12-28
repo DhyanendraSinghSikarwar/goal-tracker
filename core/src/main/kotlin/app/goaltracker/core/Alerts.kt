@@ -14,7 +14,7 @@ data class Alert(
     val slot: String? = null,
     val shortMinutes: Int? = null,
 ) {
-    enum class Kind { START, ASK, BACKUP, REVIEW, REOPEN, DAY }
+    enum class Kind { START, ASK, BACKUP, REVIEW, REOPEN, DAY, EVENING }
 }
 
 object Alerts {
@@ -26,6 +26,7 @@ object Alerts {
             val date = now.toLocalDate().plusDays(n)
             val all = planner.sessionsOn(date)
             set.morning?.let { at -> day(planner, date, all)?.let { (title, text) -> out += Alert("day|$date", Alert.Kind.DAY, date.atStartOfDay().plusMinutes(at.toLong()), title, text) } }
+            set.evening?.let { at -> if (!Evenings.of(planner.state, date).any) out += Alert("evening|$date", Alert.Kind.EVENING, date.atStartOfDay().plusMinutes(at.toLong()), "How was your day?", "Sleep, workout and energy. Three taps.") }
             for (s in all) {
                 val at = s.at ?: continue
                 val name = label(s)
