@@ -2,6 +2,20 @@
  "app": "goal-tracker",
  "versions": [
   {
+   "code": 20,
+   "name": "1.4.14",
+   "date": "2026-12-28",
+   "file": "goal-tracker-1.4.14.apk",
+   "size": 1085659,
+   "sha256": "e06d725ea06a0d789ee140e1440d07f5c936efa0d1bf318955a9c288aae3e414",
+   "minSdk": 26,
+   "notes": [
+    "A session took longer? Tap it, then \"It took longer\", and set its real times. The rest of the day moves along",
+    "When it runs into the next session, the app asks what to do: use the time that is left and add a session to finish it, do all of it later, or leave it out that day",
+    "You can also make a session longer or shorter before it starts, and change the times of one that is done"
+   ]
+  },
+  {
    "code": 19,
    "name": "1.4.13",
    "date": "2026-12-28",
