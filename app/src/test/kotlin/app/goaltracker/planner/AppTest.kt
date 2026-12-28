@@ -291,9 +291,9 @@ class AppTest {
         }
     }
 
-    @Test fun `a layout is chosen in Today or in You, and stays`() {
+    @Test fun `a layout is chosen in You, and stays`() {
         Store.set(context, stateWith(busyDay)); launch()
-        assertEquals(DayStyle.FULL, app.state.look.day); tap("Change the layout"); shot("132-choose"); tap("Short list. One line for each session. A tap shows all of it"); assertEquals(DayStyle.SHORT, app.state.look.day); assertFalse(sees("Free, "))
+        assertEquals(DayStyle.FULL, app.state.look.day); for (s in DayStyle.entries) { day(s, today); assertFalse(sees("Change the layout")) }; day(DayStyle.FULL, today); Sheets.layouts(app); idle(); shot("132-choose"); tap("Short list. One line for each session. A tap shows all of it"); assertEquals(DayStyle.SHORT, app.state.look.day); assertFalse(sees("Free, "))
         tap("Undo"); assertEquals(DayStyle.FULL, app.state.look.day)
         tap("You"); tap("Day layout, Full day"); tap("Day clock. 24 hours as a ring, and one session under it"); expect("0 of 4")
         assertEquals(DayStyle.CLOCK, StateJson.read(StateJson.write(app.state)).look.day)
@@ -433,7 +433,7 @@ class AppTest {
         shot("99-goal-form-filled"); tap("Add it"); expect("Your fixed hours")
         tap("Back"); expect("21 sessions, finished on"); tap("Add it"); expect("Your fixed hours"); assertEquals(1, app.state.goals.size); tap("Build my day"); assertTrue(app.state.setUp)
         val g = app.state.g("Guitar lessons"); assertEquals(21, g.total); assertEquals(listOf("Chords", "Rhythm"), g.spec.titles); assertEquals("the music room", g.spec.placesOf(1).single().name); assertNotNull(g.target)
-        tap("Plans"); expect("Made in the app"); shot("100-own-plan")
+        tap("You"); tap("Plans"); expect("Made in the app"); shot("100-own-plan"); tap("Back")
         // A habit, next to it.
         tap("Goals"); tap("Add a goal"); tap("It is a habit"); expect("A habit has no end"); fields().first().setText("Guitar lessons"); idle(); tap("Add it"); expect("Add a goal")
         fields().first().setText("Evening walk"); idle(); shot("101-habit-form"); tap("Add it"); assertTrue(app.state.g("Evening walk").isHabit)
@@ -662,7 +662,7 @@ class AppTest {
     @Test fun `the theme, the colour and the text size change every screen`() {
         Store.set(context, used()); launch(); assertEquals(0xFFFFFFFF.toInt(), ground())
         tap("You"); tap("Dark"); assertEquals(0xFF151410.toInt(), ground()); assertTrue(sees("Your day")); shot("90-dark-you"); tap("Today"); shot("91-dark-today")
-        for (n in listOf("Week", "Goals", "Plans")) { tap(n); shot("92-dark-$n") }
+        for (n in listOf("Week", "Goals", "You", "Plans")) { tap(n); shot("92-dark-$n") }; tap("Back")
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("93-dark-goal"); app.back(); idle()
         app.reset(TodayScreen(app)); idle(); all().first { it.contentDescription?.startsWith("Spanish classes") == true && it.contentDescription.contains(" at ") }.performClick(); idle(); shot("94-dark-session"); app.closeSheet()
         app.show(UpdateScreen(app)); idle(); shot("95-dark-update"); app.back(); idle()
@@ -923,7 +923,7 @@ class AppTest {
         Store.set(context, used()); launch()
         tap("Week"); shot("21-week"); tap("Next week"); tap("Week before"); tap("Week before"); shot("22-last-week")
         tap("Goals"); tap("Look back at your week"); expect("Your week"); shot("23-review"); app.back(); idle()
-        tap("Plans"); expect("riya.md"); shot("24-plans")
+        tap("You"); shot("24-you"); tap("Plans"); expect("riya.md"); tap("Back"); expect("Your day"); tap("Plans"); expect("riya.md"); shot("24-plans")
         tap("Add a plan"); expect("Your other plans stay"); app.back(); idle()
         app.show(GitHubScreen(app)); idle(); shot("25-github"); tap("Find plans"); expect("isn’t a GitHub link"); app.back(); idle()
         tap("Remove"); expect("Remove riya.md?"); shot("26-confirm"); tap("Remove"); assertTrue(app.state.goals.isEmpty())
@@ -1067,7 +1067,7 @@ class AppTest {
     }
 
     @Test fun `a second plan joins the day once`() {
-        Store.set(context, stateWith()); launch(); tap("Plans"); tap("Add a plan"); tap("Paste the text. Copy a plan and paste it here")
+        Store.set(context, stateWith()); launch(); tap("You"); tap("Plans"); tap("Add a plan"); tap("Paste the text. Copy a plan and paste it here")
         box().setText("## Goal: Chess\n- Sessions: 5\n- Length: 30 min\n- Days: daily"); tap("Read this plan"); tap("Looks right"); expect("Your fixed hours")
         tap("Back"); expect("Today"); assertEquals(2, app.state.plans.size); assertEquals(5, app.state.goals.size)
     }

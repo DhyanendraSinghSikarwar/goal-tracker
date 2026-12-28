@@ -283,7 +283,7 @@ object Sheets {
 
     /** How a day is laid out. The choice shows at once, with the way back. */
     fun layouts(app: MainActivity): Unit = open(app) {
-        val c = column(title("Change the layout"), text("Every session keeps all its choices, one tap away."), gap = 4)
+        val c = column(title("Day layout"), text("Every session keeps all its choices, one tap away."), gap = 4)
         for (x in DayStyle.entries) {
             val on = app.state.look.day == x
             val sketch = Sketch(app, x).apply { layoutParams = LinearLayout.LayoutParams(dp(46), dp(60)) }

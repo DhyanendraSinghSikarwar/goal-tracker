@@ -216,8 +216,7 @@ class MainActivity : Activity() {
     private fun tabs(on: Icon): View = LinearLayout(this).apply {
         for ((icon, label, make) in listOf<Triple<Icon, String, () -> Screen>>(
             Triple(Icon.TODAY, "Today") { TodayScreen(this@MainActivity) }, Triple(Icon.WEEK, "Week") { WeekScreen(this@MainActivity) },
-            Triple(Icon.GOALS, "Goals") { GoalsScreen(this@MainActivity) }, Triple(Icon.PLANS, "Plans") { PlansScreen(this@MainActivity) },
-            Triple(Icon.YOU, "You") { YouScreen(this@MainActivity) },
+            Triple(Icon.GOALS, "Goals") { GoalsScreen(this@MainActivity) }, Triple(Icon.YOU, "You") { YouScreen(this@MainActivity) },
         )) {
             val sel = icon == on
             val mark = FrameLayout(this@MainActivity).apply {

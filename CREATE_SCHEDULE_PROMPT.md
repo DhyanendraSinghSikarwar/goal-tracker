@@ -1,1 +1,1 @@
-The prompts that make or change a schedule for the app are in [docs/plan-file/CREATE_SCHEDULE_PROMPT.md](docs/plan-file/CREATE_SCHEDULE_PROMPT.md). The app has them too: Plans, Add a plan, Get the prompt to make a schedule.
+The prompts that make or change a schedule for the app are in [docs/plan-file/CREATE_SCHEDULE_PROMPT.md](docs/plan-file/CREATE_SCHEDULE_PROMPT.md). The app has them too: You, Plans, Add a plan, Get the prompt to make a schedule.

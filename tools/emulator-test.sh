@@ -141,7 +141,7 @@ tap "Reading 1 at*"; any "Completed" "Done" "Yes, completed"; tap "No tests for 
 adb install -r "$APK"
 adb shell am start -W -n "$PKG/app.goaltracker.planner.MainActivity"
 no_name; wait_for "Reading 1"; wait_for 'text="Done"'; shot 6-after-update
-for t in Week Goals Plans You; do tap "$t"; shot "7-$t"; done
+for t in Week Goals You Plans; do tap "$t"; shot "7-$t"; done; tap "Back"
 tap "Week"; tap "Month"; wait_for "Tap a day to open it"; shot 7-Month
 tap "Today"; for _ in 1 2 3 4; do screen | grep "Add something to do" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
 tap "Add something to do"; tap "For example, call the dentist"; adb shell input text "Letter"; sleep 1; tap "Save"; wait_for "Letter"; shot 7-todo
@@ -153,7 +153,7 @@ if adb shell ping -c 1 -W 5 api.github.com 2>/dev/null | head -1 | grep -qF "(12
   echo "::warning::This machine points api.github.com at itself. Reading one file by its link, not the repo's list."
   LINK=$LINK/blob/main/README.md
 fi
-tap "Plans"; tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
+tap "You"; tap "Plans"; tap "Add a plan"; tap "Read it from GitHub. A link to any public repo, no login"
 tap "github.com/name/repo"; adb shell input text "$LINK"; sleep 1
 # The network or GitHub can fail for a moment. The app says so, and a person would tap again.
 for n in 10 20 40 60 0; do
