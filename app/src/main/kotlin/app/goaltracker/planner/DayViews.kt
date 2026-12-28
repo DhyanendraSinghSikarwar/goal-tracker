@@ -132,7 +132,7 @@ class DayViews(private val screen: TodayScreen, private val sessions: List<Sessi
             room.removeAllViews()
             if (open) room.addView(details(s).apply { setPadding(0, dp(2), 0, dp(14)) })
             arrow.rotation = if (open) -90f else 90f
-            head.tap("$name at ${Words.time(s.at)}, ${if (open) "show less" else "show all"}") {
+            head.tap("$name at ${Words.time(s.at!!)}, ${if (open) "show less" else "show all"}") {
                 (head.parent?.parent?.parent as? ViewGroup)?.let(Motion::resize)
                 screen.allSources = false
                 if (screen.open == s.slot) screen.open = null else { opened?.invoke(); screen.open = s.slot }
@@ -221,7 +221,7 @@ class DayViews(private val screen: TodayScreen, private val sessions: List<Sessi
         val quiet = s.status != null
         val word = tag(s)?.first?.takeIf { it != "Next" }
         row(text(Words.time(s.at!!), 14f, Weight.SEMI, if (quiet) Colors.MUTED else Colors.INK).time(), dot(tone.dot), text(Alerts.label(s), 16f, Weight.BOLD, if (quiet) Colors.MUTED else Colors.INK).grow(),
-            word?.let { pill(it, Colors.PALE).fit().also { v -> if (screen.justDone(s.slot)) Motion.pop(v) } }, gap = 10).pad(0, 11).tap("${Alerts.label(s)} at ${Words.time(s.at)}") { Sheets.session(app, s) }
+            word?.let { pill(it, Colors.PALE).fit().also { v -> if (screen.justDone(s.slot)) Motion.pop(v) } }, gap = 10).pad(0, 11).tap("${Alerts.label(s)} at ${Words.time(s.at!!)}") { Sheets.session(app, s) }
     }
 
     // ---- the time grid: as long as it takes, as in a calendar ----
@@ -265,7 +265,7 @@ class DayViews(private val screen: TodayScreen, private val sessions: List<Sessi
         val out = mutableListOf<View>(whole)
         // The ring can only be seen and touched. These say the same in words.
         if (placed.isNotEmpty()) out += Flow(app, 8, 8).apply {
-            for (s in placed) addView(row(dot(tone(s).dot, 10), text("${Words.time(s.at!!)} ${s.goal.spec.name}", 14f, Weight.SEMI, if (s === chosen) Colors.ON_INK else Colors.INK), gap = 7).box(if (s === chosen) Colors.INK else Colors.PALE, 20).pad(12, 9).apply { minimumHeight = dp(44); isSelected = s === chosen }.tap("${Alerts.label(s)} at ${Words.time(s.at)}") { screen.choose(s.slot) })
+            for (s in placed) addView(row(dot(tone(s).dot, 10), text("${Words.time(s.at!!)} ${s.goal.spec.name}", 14f, Weight.SEMI, if (s === chosen) Colors.ON_INK else Colors.INK), gap = 7).box(if (s === chosen) Colors.INK else Colors.PALE, 20).pad(12, 9).apply { minimumHeight = dp(44); isSelected = s === chosen }.tap("${Alerts.label(s)} at ${Words.time(s.at!!)}") { screen.choose(s.slot) })
         }
         for (b in busy) if (b.kind == DayLayout.Kind.EVENT) out += event(b)
         if (chosen != null) out += column(row(text(Alerts.label(chosen), 18f, Weight.HEAVY).grow(), tag(chosen)?.let { pill(it.first, Colors.INK, Colors.ON_INK).fit().also { v -> if (screen.justDone(chosen.slot)) Motion.pop(v) } }), details(chosen), gap = 2).box(Colors.PAPER, 20, Colors.LINE).pad(16, 14)
