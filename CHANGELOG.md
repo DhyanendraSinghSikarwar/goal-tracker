@@ -2,6 +2,12 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
+## 1.4.18 (29 Dec 2026)
+- The page "You" is short now: your profile, your plans, the tools, and five groups of settings
+- "Your day": hours, days off, holidays, first day of the week, clock. "Appearance": day layout, theme, colour, text size, home screen
+- "Alerts": everything the app can tell you, and when it stays silent. "Backup and data": save, restore, delete. "Help and about": answers, updates, version
+- Nothing is gone. "Day layout" is under "Appearance" now
+
 ## 1.4.17 (28 Dec 2026)
 - New under "You", in "Tools": flashcards, job applications and phone use
 - Flashcards: write them, or bring in a text file, sorted by topic. A card you know comes back after 1, 3, 7, 16, 35 and 90 days. One you missed comes back the next day

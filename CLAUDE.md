@@ -38,7 +38,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
   - `Alarms.kt`: exact alarms, notifications and their buttons, and setting alarms again after a restart or update
   - `MainActivity.kt`: which screen shows, back, undo, permissions, files. Android can remake the activity at any time, so the open screens move over to the new one, and `AppTest` checks that typed text survives
   - `Updater.kt`, `UpdateScreen.kt`: the app's own updates, from the repo and branch named in `assets/updates.txt`. `UpdateJob` looks once a day, and one notification announces each version. The debug build reads from the computer that runs its emulator instead (`src/debug`)
-  - `YouScreens.kt`: the profile, every setting, and About. A new setting goes here, and into `Settings` with a default
+  - `YouScreens.kt`: the profile, the short page "You", and a page for each of the five groups of settings. A new setting goes into one of those pages, not on "You", and into `Settings` with a default. The test "the settings are in five groups" lists them all
   - `Focus.kt`: the timer. It lives in its own preferences, not in `AppState`, and an alarm ends it. While it runs, the question of the schedule waits
   - `JobScreens.kt` and `EveningScreen.kt`: job applications, and the questions of the evening. Their rules are in `core/Jobs.kt` and `core/Evenings.kt`, which also adds up the time of the timer. What the evenings show is a comparison, so its words never claim a cause
   - `CardScreens.kt`: flashcards. Reading a file and the days a card comes back are in `core/Cards.kt`. A file whose first heading is "# Flashcards" is never read as a plan, whichever way it comes in (`CheckScreen.open`)

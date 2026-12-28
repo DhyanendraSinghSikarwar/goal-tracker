@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -158,8 +159,25 @@ class Ui(val context: Context) {
     fun space(h: Int) = View(context).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(h)) }
 
     /** A row with a name on the left and its value on the right, that opens something. */
-    fun setting(name: String, value: CharSequence, action: () -> Unit) = row(text(name, 16f, Weight.BOLD), text(value, 16f).apply { gravity = Gravity.END }.grow())
+    fun setting(name: String, value: CharSequence, color: Int = Colors.INK, action: () -> Unit) = row(text(name, 16f, Weight.BOLD, color), text(value, 16f).apply { gravity = Gravity.END }.grow())
         .box(Colors.PALE, 14).pad(16, 14).tap("$name, $value", action)
+
+    /** Rows that belong together, as one card with thin lines between them. */
+    fun group(vararg rows: View?): View = column().box(Colors.PALE, 18).apply {
+        clipToOutline = true
+        for (v in rows.filterNotNull()) {
+            if (childCount > 0) addView(View(context).apply { setBackgroundColor(Colors.LINE) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).also { it.marginStart = dp(16); it.marginEnd = dp(16) })
+            v.background = if (v.isClickable) RippleDrawable(ColorStateList.valueOf(if (Colors.palette.dark) 0x33FFFFFF else 0x22000000), null, ColorDrawable(Colors.INK)) else null
+            v.minimumHeight = dp(54); add(v)
+        }
+    }
+
+    /** A row that leads to a page of its own: a picture, the name, and what is there. */
+    fun entry(kind: Icon, name: String, there: String, color: Int = Colors.MUTED, action: () -> Unit): View =
+        row(icon(kind, Colors.INK, 24), column(text(name, 16.5f, Weight.BOLD), text(there, 14f, color = color), gap = 1).grow(), icon(Icon.NEXT, Colors.MUTED, 16), gap = 14).pad(16, 11).tap("$name, $there", action)
+
+    /** A few choices with their name above them, for a [group]. */
+    fun <T> choices(name: String, options: List<Pair<T, String>>, start: T, change: (T) -> Unit): View = column(text(name, 16f, Weight.BOLD), choice(options, start, Colors.CARD, change), gap = 8).pad(16, 12)
 
     /** A bar made of coloured parts. Shares are of [total]. */
     fun bar(parts: List<Pair<Int, Float>>, total: Float, height: Int = 16): View = object : View(context) {
@@ -221,10 +239,10 @@ class Ui(val context: Context) {
     }
 
     /** One choice out of a few, side by side. */
-    fun <T> choice(options: List<Pair<T, String>>, start: T, change: (T) -> Unit): View {
-        val r = LinearLayout(context).apply { box(Colors.PALE, 24); pad(4, 4) }
-        val views = options.map { (v, label) -> v to text(label, 15f, Weight.BOLD).apply { gravity = Gravity.CENTER; minHeight = dp(44); layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 1f) } }
-        fun paint(now: T) { for ((v, t) in views) { val sel = v == now; t.box(if (sel) Colors.INK else Colors.PALE, 22); t.setTextColor(if (sel) Colors.ON_INK else Colors.INK); t.isSelected = sel; t.tap { paint(v); change(v) } } }
+    fun <T> choice(options: List<Pair<T, String>>, start: T, ground: Int = Colors.PALE, change: (T) -> Unit): View {
+        val r = LinearLayout(context).apply { box(ground, 24); pad(4, 4) }
+        val views = options.map { (v, label) -> v to text(label, if (label.length > 10) 13.5f else 15f, Weight.BOLD).apply { gravity = Gravity.CENTER; minHeight = dp(44); layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 1f) } }
+        fun paint(now: T) { for ((v, t) in views) { val sel = v == now; t.box(if (sel) Colors.INK else ground, 22); t.setTextColor(if (sel) Colors.ON_INK else Colors.INK); t.isSelected = sel; t.tap { paint(v); change(v) } } }
         paint(start); views.forEach { r.addView(it.second) }
         return r
     }
@@ -257,7 +275,9 @@ enum class Icon(val path: String) {
     CHAT("M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"),
     SWAP("M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"),
     YES("M4 13l5 5L20 6"), NO("M6 6l12 12M18 6L6 18"), MOVE("M4 12h15M13 6l6 6-6 6"), BACK("M15 5l-7 7 7 7"), NEXT("M9 5l7 7-7 7"), PLUS("M12 5v14M5 12h14"), SHORT("M12 4a8 8 0 1 0 8 8M12 8v4l3 2"), PART("M4 6l8 6-8 6M17 5v14"),
-    LINK("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"), YOU("M12 8o4M4 21l2-6h12l2 6")
+    LINK("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"), YOU("M12 8o4M4 21l2-6h12l2 6"),
+    CARDS("M4 8h12v12H4zM8 8V4h12v12h-4"), WORK("M4 8h16v11H4zM9 8V5h6v3M4 13h16"), PHONE("M7 3h10v18H7zM11 18h2"), LOOK("M4 4h16v6H4zM4 14h6v6H4zM14 14h6v6h-6z"),
+    BELL("M6 17v-6l2-4 4-2 4 2 2 4v6zM4 17h16M10 20.5h4"), SAVE("M12 4v10M8 10l4 4 4-4M4 15v5h16v-5"), HELP("M12 12o9M9.5 9.5l1-2h3l1 2-2.5 2.5v1.5M12 16.4v.4")
 }
 
 /** Draws the small line icons from their path text. Knows only the commands used above. */

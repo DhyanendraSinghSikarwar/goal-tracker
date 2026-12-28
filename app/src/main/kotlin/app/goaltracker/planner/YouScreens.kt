@@ -36,21 +36,19 @@ import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** The person: who they are, what they have done, and every setting of the app. Nothing here leaves the phone. */
+/** The person: who they are, their plans, what they have done, the tools, and the way to each group of settings. Nothing here leaves the phone. */
 class YouScreen(app: MainActivity) : Screen(app) {
     override val tab = Icon.YOU
 
     override fun build(): View = ui.run {
         val p = state.profile
-        val s = state.settings
-        fun set(change: (Settings) -> Settings) = app.change(null) { it.copy(settings = change(it.settings)) }
         val body = column().apply {
             val left = p.date?.let { it.toEpochDay() - today.toEpochDay() }
             val goal = listOfNotNull(p.goal.ifEmpty { null }, p.date?.let { d -> Words.dateYear(d, today) + when { left!! > 1 -> ", in $left days"; left == 1L -> ", tomorrow"; left == 0L -> ", today"; else -> "" } }).joinToString("\n")
             add(row(avatar(app, p, 64), column(text(p.name.ifEmpty { "Add your name" }, 20f, Weight.HEAVY), text(goal.ifEmpty { "And your main goal, if you like" }, 15f), gap = 2).grow(), icon(Icon.NEXT, Colors.INK, 20), gap = 14)
                 .box(Colors.ACCENT, 20).pad(16, 16).tap("Your profile") { app.show(ProfileScreen(app)) })
             val plans = state.plans.size
-            add(row(icon(Icon.PLANS), column(text("Plans", 17f, Weight.BOLD), text(if (plans == 0) "Add your first plan" else "Upload a new version, add or remove", 14.5f), gap = 1).grow(), if (plans > 0) pill("$plans", Colors.CARD).fit() else null, icon(Icon.NEXT, Colors.INK, 20), gap = 14)
+            add(row(icon(Icon.PLANS), column(text("Plans", 17f, Weight.BOLD), text(if (plans == 0) "Add your first plan" else "Upload, add or remove", 14.5f), gap = 1).grow(), if (plans > 0) pill("$plans", Colors.CARD).fit() else null, icon(Icon.NEXT, Colors.INK, 20), gap = 14)
                 .box(Colors.PALE, 20).pad(16, 14).tap("Plans") { app.show(PlansScreen(app)) }, 10)
             val t = planner.totals()
             val numbers = listOf(number(t.sessions, if (t.sessions == 1) "session done" else "sessions done"), number(t.minutes / 60, if (t.minutes / 60 == 1) "hour" else "hours"), number(t.goals, if (t.goals == 1) "goal finished" else "goals finished"))
@@ -59,52 +57,19 @@ class YouScreen(app: MainActivity) : Screen(app) {
 
             add(heading("Tools"), 24)
             val due = Cards.due(state, today).size; val open = state.jobs.count { it.stage != JobStage.OVER }
-            add(setting("Flashcards", when { state.cards.isEmpty() -> "None yet"; due == 0 -> "Nothing today"; else -> "$due for today" }) { app.show(CardsScreen(app)) }, 8)
-            add(setting("Applications", if (state.jobs.isEmpty()) "None yet" else "$open open") { app.show(JobsScreen(app)) }, 8)
-            add(setting("Phone use", if (PhoneUse.on(app)) "Time in your apps" else "Off") { app.show(PhoneUseScreen(app)) }, 8)
+            add(group(
+                entry(Icon.CARDS, "Flashcards", when { state.cards.isEmpty() -> "None yet"; due == 0 -> "Nothing today"; else -> "$due for today" }) { app.show(CardsScreen(app)) },
+                entry(Icon.WORK, "Applications", if (state.jobs.isEmpty()) "None yet" else "$open open") { app.show(JobsScreen(app)) },
+                entry(Icon.PHONE, "Phone use", if (PhoneUse.on(app)) "Time in your apps" else "Off") { app.show(PhoneUseScreen(app)) }), 8)
 
-            add(heading("Your day"), 24)
-            add(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, 8)
-            add(setting("Holidays", s.calendar?.label ?: "None") { app.show(HolidaysScreen(app)) }, 8)
-            add(label("First day of the week"), 14)
-            add(choice(listOf(DayOfWeek.MONDAY to "Mon", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun"), s.weekStart) { d -> set { it.copy(weekStart = d) } }, 6)
-            add(label("Clock"), 14)
-            add(choice(listOf(false to "6:30 PM", true to "18:30"), s.clock24) { on -> set { it.copy(clock24 = on) } }, 6)
-
-            add(heading("Look"), 24)
-            add(setting("Day layout", state.look.day.label) { Sheets.layouts(app) }, 8)
-            add(label("Theme"), 14)
-            fun look(change: (Look) -> Look) = app.change(null) { it.copy(look = change(it.look)) }
-            add(choice(listOf(Theme.PHONE to "As my phone", Theme.LIGHT to "Light", Theme.DARK to "Dark"), state.look.theme) { t -> look { it.copy(theme = t) } }, 6)
-            add(label("Colour"), 14)
-            add(Flow(app, 8, 8).apply { for (a in Accent.entries) if (a != Accent.PHONE) addView(swatch(a) { look { it.copy(accent = a) } }) else if (Build.VERSION.SDK_INT >= 31) addView((if (state.look.accent == a) pill(a.label, Colors.INK, Colors.ON_INK) { } else pill(a.label) { look { it.copy(accent = a) } }).apply { isSelected = state.look.accent == a }) }, 6)
-            add(label("Text"), 14)
-            add(choice(TextSize.entries.map { it to it.label }, state.look.text) { t -> look { it.copy(text = t) } }, 6)
-
-            val widgets = AppWidgetManager.getInstance(app)
-            if (widgets?.isRequestPinAppWidgetSupported == true) add(setting("Home screen", "Add the next session") { widgets.requestPinAppWidget(ComponentName(app, NextWidget::class.java), null, null) }, 14)
-
-            add(heading("Alerts"), 24)
-            add(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } }, 8)
-            add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
-            add(toggle("Plan of the day in the morning", s.morning != null) { on -> set { it.copy(morning = if (on) it.sleep.to else null) }; app.refresh() }, 8)
-            s.morning?.let { m -> add(setting("It comes at", Words.time(m)) { pickTime(m) { t -> set { it.copy(morning = t) } } }, 8) }
-            add(toggle("Three questions in the evening", s.evening != null) { on -> set { it.copy(evening = if (on) (it.sleep.from - 30 + 1440) % 1440 else null) }; app.refresh() }, 8)
-            s.evening?.let { m -> add(setting("They come at", Words.time(m)) { pickTime(m) { t -> set { it.copy(evening = t) } } }, 8); add(second("Answer them now") { app.show(EveningScreen(app)) }, 8) }
-            add(setting("Quiet hours", s.quiet?.let { "${Words.time(it.from)} to ${Words.time(it.to)}" } ?: "Off") { Sheets.quiet(app) }, 8)
-            add(setting("Sound and vibration", "In your phone’s settings") { app.openSounds() }, 8)
-            if (Updater.available(app)) add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 8)
-
-            add(heading("Your progress"), 24)
-            add(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }, 8)
-            add(setting("Save a backup", "All plans and marks") { app.saveBackup() }, 8)
-            add(setting("Restore a backup", "Replaces what is here") { app.pickBackup() }, 8)
-            add(setting("Delete everything", "Start again") { Sheets.deleteAll(app) }, 8)
-
-            add(heading("The app"), 24)
-            add(setting("Help", "Questions and answers") { app.show(HelpScreen(app)) }, 8)
-            if (Updater.available(app)) add(setting("Check for updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) }, 8)
-            add(setting("About", "Version ${app.version()}") { app.show(AboutScreen(app)) }, 8)
+            add(heading("Settings"), 24)
+            val ready = if (Updater.available(app)) Updater.pending(app) else null
+            add(group(
+                entry(Icon.TODAY, "Your day", "Hours, days off, holidays, clock") { app.show(DaySettingsScreen(app)) },
+                entry(Icon.LOOK, "Appearance", "Day layout, theme, colour, text size") { app.show(AppearanceScreen(app)) },
+                entry(Icon.BELL, "Alerts", "Sessions, morning, evening, quiet hours") { app.show(AlertSettingsScreen(app)) },
+                AutoBackup.failed(app).let { bad -> entry(Icon.SAVE, "Backup and data", if (bad) "The automatic backup stopped" else "Save, restore, delete", if (bad) Colors.RED else Colors.MUTED) { app.show(DataScreen(app)) } },
+                entry(Icon.HELP, "Help and about", if (ready != null) "Version ${ready.name} is ready" else "Answers, updates, version ${app.version()}", if (ready != null) Colors.INK else Colors.MUTED) { app.show(MoreScreen(app)) }), 8)
         }
         frame("You", null, body)
     }
@@ -115,6 +80,35 @@ class YouScreen(app: MainActivity) : Screen(app) {
         fun nameAsked(c: Context) = prefs(c).edit().putBoolean("asked", true).apply()
     }
 
+    private fun number(n: Int, what: String) = ui.run { column(text("$n", 26f, Weight.HEAVY), text(what, 13f)).box(Colors.PALE, 16).pad(12, 10).apply { layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 1f) } }
+}
+
+/** Everything about the shape of a day. */
+class DaySettingsScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        val s = state.settings
+        fun set(change: (Settings) -> Settings) = app.change(null) { it.copy(settings = change(it.settings)) }
+        frame("Your day", null, column(
+            group(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, setting("Holidays", s.calendar?.label ?: "None") { app.show(HolidaysScreen(app)) }),
+            group(choices("First day of the week", listOf(DayOfWeek.MONDAY to "Mon", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun"), s.weekStart) { d -> set { it.copy(weekStart = d) } },
+                choices("Clock", listOf(false to "6:30 PM", true to "18:30"), s.clock24) { on -> set { it.copy(clock24 = on) } }), gap = 14), back = app::back)
+    }
+}
+
+/** How the app looks. */
+class AppearanceScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        fun look(change: (Look) -> Look) = app.change(null) { it.copy(look = change(it.look)) }
+        val colours = Flow(app, 8, 8).apply { for (a in Accent.entries) if (a != Accent.PHONE) addView(swatch(a) { look { it.copy(accent = a) } }) else if (Build.VERSION.SDK_INT >= 31) addView((if (state.look.accent == a) pill(a.label, Colors.INK, Colors.ON_INK) { } else pill(a.label, Colors.CARD) { look { it.copy(accent = a) } }).apply { isSelected = state.look.accent == a }) }
+        val widgets = AppWidgetManager.getInstance(app)
+        frame("Appearance", null, column(
+            group(setting("Day layout", state.look.day.label) { Sheets.layouts(app) }),
+            group(choices("Theme", listOf(Theme.PHONE to "As my phone", Theme.LIGHT to "Light", Theme.DARK to "Dark"), state.look.theme) { t -> look { it.copy(theme = t) } },
+                column(text("Colour", 16f, Weight.BOLD), colours, gap = 8).pad(16, 12),
+                choices("Text size", TextSize.entries.map { it to it.label }, state.look.text) { t -> look { it.copy(text = t) } }),
+            if (widgets?.isRequestPinAppWidgetSupported == true) group(setting("Home screen", "Add the next session") { widgets.requestPinAppWidget(ComponentName(app, NextWidget::class.java), null, null) }) else null, gap = 14), back = app::back)
+    }
+
     private fun swatch(a: Accent, action: () -> Unit) = ui.run {
         val on = state.look.accent == a
         FrameLayout(app).apply {
@@ -123,10 +117,50 @@ class YouScreen(app: MainActivity) : Screen(app) {
             isSelected = on
         }.tap("${a.label}${if (on) ", chosen" else ""}", action)
     }
+}
 
-    private fun label(s: String) = ui.text(s, 15f, Weight.SEMI)
+/** Every message the app can send, and when it stays silent. */
+class AlertSettingsScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        val s = state.settings
+        fun set(change: (Settings) -> Settings) = app.change(null) { it.copy(settings = change(it.settings)) }
+        val body = column().apply {
+            add(heading("Each session"))
+            add(group(stepper("Alert before", s.alertMinutes, 0..60, 5, { if (it == 0) "at start" else "$it min" }) { n -> set { it.copy(alertMinutes = n) } },
+                toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }), 8)
+            add(heading("Each day"), 22)
+            add(group(toggle("Plan of the day in the morning", s.morning != null) { on -> set { it.copy(morning = if (on) it.sleep.to else null) }; app.refresh() },
+                s.morning?.let { m -> setting("It comes at", Words.time(m)) { pickTime(m) { t -> set { it.copy(morning = t) } } } },
+                toggle("Three questions in the evening", s.evening != null) { on -> set { it.copy(evening = if (on) (it.sleep.from - 30 + 1440) % 1440 else null) }; app.refresh() },
+                s.evening?.let { m -> setting("They come at", Words.time(m)) { pickTime(m) { t -> set { it.copy(evening = t) } } } }), 8)
+            if (s.evening != null) add(second("Answer them now") { app.show(EveningScreen(app)) }, 8)
+            add(heading("Silence and sound"), 22)
+            add(group(setting("Quiet hours", s.quiet?.let { "${Words.time(it.from)} to ${Words.time(it.to)}" } ?: "Off") { Sheets.quiet(app) },
+                setting("Sound and vibration", "In your phone’s settings") { app.openSounds() }), 8)
+        }
+        frame("Alerts", null, body, back = app::back)
+    }
+}
 
-    private fun number(n: Int, what: String) = ui.run { column(text("$n", 26f, Weight.HEAVY), text(what, 13f)).box(Colors.PALE, 16).pad(12, 10).grow() }
+/** Keeping, bringing back and deleting what is in the app. */
+class DataScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        frame("Backup and data", null, column(
+            group(setting("Automatic backup", when { AutoBackup.failed(app) -> "Stopped"; AutoBackup.folder(app) == null -> "Off"; AutoBackup.savedOn(app) == today -> "Saved today"; else -> "On" }) { Sheets.backups(app) }),
+            group(setting("Save a backup", "All plans and marks") { app.saveBackup() }, setting("Restore a backup", "Replaces what is here") { app.pickBackup() }),
+            group(setting("Delete everything", "Start again", Colors.RED) { Sheets.deleteAll(app) }),
+            note("Everything is on this phone only. A backup is a file that you keep where you like."), gap = 14), back = app::back)
+    }
+}
+
+/** What is about the app itself. */
+class MoreScreen(app: MainActivity) : Screen(app) {
+    override fun build(): View = ui.run {
+        frame("Help and about", null, group(
+            setting("Help", "Questions and answers") { app.show(HelpScreen(app)) },
+            if (Updater.available(app)) setting("App updates", Updater.pending(app)?.let { "Version ${it.name} is ready" } ?: "You have ${app.version()}") { app.show(UpdateScreen(app)); Updater.check(app) } else null,
+            setting("About", "Version ${app.version()}") { app.show(AboutScreen(app)) }), back = app::back)
+    }
 }
 
 /** The picture, or the first letter of the name. */

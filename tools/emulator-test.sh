@@ -258,18 +258,20 @@ adb shell dumpsys notification --noredact > "$OUT/notifications.txt"; grep "Time
 adb shell cmd statusbar expand-notifications; sleep 2; shot 8-timer-notification; adb shell cmd statusbar collapse
 adb shell am force-stop "$PKG"; open_app; wait_for "The timer runs"; tap "Open"; tap "I’m done"; tap "Yes, completed"; tap "No tests for this one"
 # The backup goes to a folder the person picks in Android's own window.
-adb shell mkdir -p /sdcard/Documents; tap "You"; for _ in 1 2 3; do screen | grep "Automatic backup" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
+# Each group of settings is a page of its own under "You".
+settings() { for _ in 1 2 3; do screen | grep 'text="Week"' > /dev/null && break; adb shell input keyevent KEYCODE_BACK; sleep 1; done; tap "You"; find_text "$1, "; tap "$1, *"; }
+adb shell mkdir -p /sdcard/Documents; settings "Backup and data"
 tap "Automatic backup*"; tap "Choose a folder"; sleep 4; shot 8-folder
 any "Use this folder" "Select"; sleep 2; if screen | grep -i 'text="Allow"' > /dev/null; then tap "Allow"; fi
 for i in $(seq 1 15); do adb shell ls /sdcard/Documents | grep "goal-tracker-.*json" && break; [ "$i" = 15 ] && { echo "No backup in the folder."; shot failed; exit 1; }; sleep 1; done
 wait_for "Saved today"; shot 8-backup
 # The widget, where the home screen lets an app offer one.
-for _ in 1 2 3; do screen | grep "Add the next session" > /dev/null && break; adb shell input swipe 500 700 500 1500; sleep 1; done
+settings "Appearance"; wait_for "Day layout"; shot 8-appearance
 if screen | grep "Add the next session" > /dev/null; then
   tap "Home screen*"; sleep 3; shot 8-widget-offer; any "Add automatically" "Add to home screen" "Add"; sleep 3
   adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am force-stop "$PKG"; sleep 1; shot 8-widget
   if screen | grep "Drawing 1" > /dev/null; then
-    LIGHT=$(ground "Drawing 1"); open_app; tap "You"; for _ in 1 2 3; do screen | grep 'text="Dark"' > /dev/null && break; adb shell input swipe 500 1200 500 700; sleep 1; done
+    LIGHT=$(ground "Drawing 1"); open_app; settings "Appearance"
     tap "Dark"; adb shell input keyevent KEYCODE_HOME; sleep 3; shot 8-widget-dark; DARK=$(ground "Drawing 1")
     echo "The widget's ground, light and dark: $LIGHT and $DARK of 765"
     [ "$LIGHT" -gt 400 ] && [ "$DARK" -lt 360 ] || { echo "The widget doesn't follow the theme."; exit 1; }
@@ -287,7 +289,7 @@ if [ -n "$NEXT" ]; then
 fi
 if [ -z "$NEXT" ]; then
   # Starting again leaves an empty app, and that begins with the short guide.
-  tap "You"; for _ in 1 2 3 4 5; do screen | grep "Delete everything" > /dev/null && break; adb shell input swipe 500 1500 500 500; sleep 1; done
+  settings "Backup and data"
   tap "Delete everything*"; wait_for "Delete everything?"; shot 9-delete; tap "Delete everything"; wait_for "No plan yet"
   adb shell am force-stop "$PKG"; open_app; wait_for "Your goals become a day"; shot 9-guide; tap "Skip"; wait_for "No plan yet"
 fi

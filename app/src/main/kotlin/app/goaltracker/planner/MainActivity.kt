@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         // The day may have changed, or a notification button may have been used.
         if (stack.isNotEmpty() && sheet == null) refresh()
         if (state.setUp) worker.execute { Alarms.reschedule(applicationContext, Store.get(applicationContext)) }
-        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is YouScreen)) refresh() }
+        Updater.watcher = { if (sheet == null && (current is UpdateScreen || current is TodayScreen || current is YouScreen || current is MoreScreen)) refresh() }
         // Also after coming back from Android's switch for it, and when a phone has dropped the alarm.
         if (PhoneUse.wanted(this)) worker.execute { PhoneUse.look(applicationContext) }
         Updater.schedule(this)

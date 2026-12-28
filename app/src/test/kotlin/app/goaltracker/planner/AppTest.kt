@@ -150,6 +150,9 @@ class AppTest {
         v!!.performClick(); idle()
     }
 
+    /** Opens a page of settings under You. */
+    private fun settings(page: String) { app.reset(YouScreen(app)); idle(); tapPart("$page, ") }
+
     private fun tapAny(vararg labels: String) = tap(labels.first { l -> texts().any { it == l } })
 
     /** Every text must have room, and no two texts next to each other may overlap. */
@@ -299,7 +302,7 @@ class AppTest {
         Store.set(context, stateWith(busyDay)); launch()
         assertEquals(DayStyle.FULL, app.state.look.day); for (s in DayStyle.entries) { day(s, today); assertFalse(sees("Change the layout")) }; day(DayStyle.FULL, today); Sheets.layouts(app); idle(); shot("132-choose"); tap("Short list. One line for each session. A tap shows all of it"); assertEquals(DayStyle.SHORT, app.state.look.day); assertFalse(sees("Free, "))
         tap("Undo"); assertEquals(DayStyle.FULL, app.state.look.day)
-        tap("You"); tap("Day layout, Full day"); tap("Day clock. 24 hours as a ring, and one session under it"); expect("0 of 4")
+        settings("Appearance"); tap("Day layout, Full day"); tap("Day clock. 24 hours as a ring, and one session under it"); app.reset(TodayScreen(app)); idle(); expect("0 of 4")
         assertEquals(DayStyle.CLOCK, StateJson.read(StateJson.write(app.state)).look.day)
         // A save from before has the full day.
         assertEquals(DayStyle.FULL, StateJson.read(StateJson.write(app.state).replace(",\"day\":\"CLOCK\"", "")).look.day)
@@ -366,7 +369,7 @@ class AppTest {
     }
 
     @Test fun `the list of holidays can be chosen, and a day of it taken out and put back`() {
-        val s = stateWith(); Store.set(context, s); launch(); app.reset(YouScreen(app)); idle(); tap("Holidays, None"); expect("None. Choose a list above")
+        val s = stateWith(); Store.set(context, s); launch(); settings("Your day"); tap("Holidays, None"); expect("None. Choose a list above")
         tap("Telangana"); assertEquals(HolidayCalendar.TELANGANA, app.state.settings.calendar); shot("125-holidays")
         val first = app.state.settings.holidays(today, today.plusYears(1)).firstOrNull()
         if (first != null) {
@@ -432,7 +435,7 @@ class AppTest {
     }
 
     @Test fun `three questions in the evening`() {
-        Store.set(context, stateWith()); launch(); tap("You"); tap("Three questions in the evening"); assertNotNull(app.state.settings.evening); tap("Answer them now"); expect("Did you sleep on time last night?"); shot("evening")
+        Store.set(context, stateWith()); launch(); settings("Alerts"); tap("Three questions in the evening"); assertNotNull(app.state.settings.evening); tap("Answer them now"); expect("Did you sleep on time last night?"); shot("evening")
         tapPart("Did you sleep on time last night? Yes"); tapPart("How was your energy? Good"); shot("evening-answered"); tap("Save"); assertEquals(true to 3, app.state.evenings.single().let { it.slept to it.energy })
         app.show(ReviewScreen(app)); idle(); expect("1 evening answered."); shot("evening-week")
         val start = LocalDate.now().minusDays(29); Store.set(context, stateWith(since = start)); app.change(null) { s -> (0L..28L).fold(s) { a, n -> val d = start.plusDays(n); val good = n % 3 != 0L; val p = Planner(a, d)
@@ -469,7 +472,7 @@ class AppTest {
 
     @Test fun `everything can be deleted and brought back`() {
         val s = used().let { it.copy(profile = it.profile.copy(name = "Riya"), look = it.look.copy(theme = Theme.DARK)) }
-        Store.set(context, s); launch(); tap("You"); tap("Delete everything, Start again"); shot("96-delete"); tap("Delete everything")
+        Store.set(context, s); launch(); settings("Backup and data"); tap("Delete everything, Start again"); shot("96-delete"); tap("Delete everything")
         expect("No plan yet"); assertEquals(AppState(look = s.look), app.state); shot("97-deleted"); tap("Undo"); assertEquals(s, app.state)
     }
 
@@ -510,7 +513,7 @@ class AppTest {
     }
 
     @Test fun `the plan of the day can be turned on`() {
-        Store.set(context, stateWith()); launch(); tap("You"); expect("Plan of the day in the morning"); assertEquals(null, app.state.settings.morning)
+        Store.set(context, stateWith()); launch(); settings("Alerts"); expect("Plan of the day in the morning"); assertEquals(null, app.state.settings.morning)
         tap("Plan of the day in the morning, Off"); expect("It comes at"); assertEquals(app.state.settings.sleep.to, app.state.settings.morning); shot("111-morning")
         Alarms.show(context, Intent().putExtra("key", "day|$today").putExtra("kind", "DAY").putExtra("title", "Today: 2 sessions").putExtra("text", "7 AM Math"))
         val n = shadowOf(context.getSystemService(android.app.NotificationManager::class.java)).allNotifications.last(); assertEquals("Today: 2 sessions", n.extras.getString(android.app.Notification.EXTRA_TITLE))
@@ -599,14 +602,14 @@ class AppTest {
     @Test fun `the backup saves by itself, once for each change`() {
         val files = mutableMapOf<String, String>(); var works = true; var count = 0
         AutoBackup.write = { _, _, name, text -> if (!works) throw IllegalStateException("gone"); files[name] = text; count++ }
-        Store.set(context, stateWith()); launch(); tap("You"); expect("Automatic backup"); tap("Automatic backup, Off"); shot("66-backup-off")
+        Store.set(context, stateWith()); launch(); settings("Backup and data"); expect("Automatic backup"); tap("Automatic backup, Off"); shot("66-backup-off")
         tap("Choose a folder"); assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, shadowOf(app).nextStartedActivityForResult.intent.action)
         AutoBackup.use(app, android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ADocuments")) {}; idle()
         assertEquals(setOf("goal-tracker-$today.json"), files.keys); assertEquals(app.state, StateJson.read(files.values.single()))
         control.pause().stop(); assertEquals(1, count) // nothing changed
         control.restart().start().resume(); Store.update(context) { Actions.dayOff(it, today.plusDays(3), true) }; control.pause().stop(); assertEquals(2, count)
         assertEquals(app.state, StateJson.read(files.values.single()))
-        control.restart().start().resume(); idle(); app.reset(YouScreen(app)); idle(); tap("Automatic backup, Saved today"); expect("Goes to Documents. Last saved today."); shot("67-backup-on"); app.closeSheet()
+        control.restart().start().resume(); idle(); settings("Backup and data"); tap("Automatic backup, Saved today"); expect("Goes to Documents. Last saved today."); shot("67-backup-on"); app.closeSheet()
         // The folder is gone: it says so, and tries again.
         works = false; Store.update(context) { Actions.dayOff(it, today.plusDays(4), true) }; control.pause().stop(); control.restart().start().resume(); idle()
         app.reset(TodayScreen(app)); idle(); expect("The backup stopped"); works = true; control.pause().stop(); control.restart().start().resume(); idle(); assertFalse(sees("The backup stopped"))
@@ -698,7 +701,7 @@ class AppTest {
         expect("Riya"); shot("74-you"); val before = app.state
         Store.forget(); assertEquals(before, Store.get(context))
         val t = app.planner.totals(); assertTrue(t.sessions > 10 && t.minutes > 600); expect("${t.minutes / 60}")
-        tap("About, Version ${app.version()}"); expect("no tracking"); shot("75-about"); 
+        settings("Help and about"); shot("75-more"); tap("About, Version ${app.version()}"); expect("no tracking"); shot("75-about"); 
         // The debug build reads its updates from the computer, so it has no repo to show.
         if (Updates.repo(Files.text(context, "updates.txt")) == null) assertFalse(sees("On GitHub"))
         else { tap("Code and versions, On GitHub"); assertTrue(shadowOf(app).nextStartedActivity.data.toString().startsWith("https://github.com/")) }
@@ -709,26 +712,41 @@ class AppTest {
 
     @Test fun `the theme, the colour and the text size change every screen`() {
         Store.set(context, used()); launch(); assertEquals(0xFFFFFFFF.toInt(), ground())
-        tap("You"); tap("Dark"); assertEquals(0xFF151410.toInt(), ground()); assertTrue(sees("Your day")); shot("90-dark-you"); tap("Today"); shot("91-dark-today")
+        settings("Appearance"); tap("Dark"); assertEquals(0xFF151410.toInt(), ground()); shot("90-dark-look"); tap("Back"); assertTrue(sees("Your day")); shot("90-dark-you"); tap("Today"); shot("91-dark-today")
         for (n in listOf("Week", "Goals", "You", "Plans")) { tap(n); shot("92-dark-$n") }; tap("Back")
         app.show(GoalScreen(app, app.state.g("Spanish classes").id)); idle(); shot("93-dark-goal"); app.back(); idle()
         app.reset(TodayScreen(app)); idle(); all().first { it.contentDescription?.startsWith("Spanish classes") == true && it.contentDescription.contains(" at ") }.performClick(); idle(); shot("94-dark-session"); app.closeSheet()
         app.show(UpdateScreen(app)); idle(); shot("95-dark-update"); app.back(); idle()
-        tap("You"); tap("Blue"); shot("96-dark-blue"); tap("Light"); expect("Your day"); shot("97-light-blue"); tap("Green"); tap("Today"); shot("98-light-green"); tap("You"); tap("Pink"); tap("Large"); shot("99-light-pink-large")
+        settings("Appearance"); tap("Blue"); shot("96-dark-blue"); tap("Light"); shot("97-light-blue"); tap("Green"); tap("Back"); tap("Today"); shot("98-light-green"); settings("Appearance"); tap("Pink"); tap("Large"); shot("99-light-pink-large")
         assertEquals(Look(Theme.LIGHT, Accent.PINK, TextSize.LARGE), app.state.look)
         Store.forget(); assertEquals(Accent.PINK, Store.get(context).look.accent)
     }
 
     @Test @Config(qualifiers = "w393dp-h851dp-night-420dpi") fun `it follows a phone in dark mode`() {
         Store.set(context, stateWith()); launch(); assertEquals(0xFF151410.toInt(), ground())
-        tap("You"); tap("My phone’s"); idle(); tap("Light"); assertEquals(0xFFFFFFFF.toInt(), ground()); tap("As my phone"); assertEquals(0xFF151410.toInt(), ground())
+        settings("Appearance"); tap("My phone’s"); idle(); tap("Light"); assertEquals(0xFFFFFFFF.toInt(), ground()); tap("As my phone"); assertEquals(0xFF151410.toInt(), ground())
+    }
+
+    /** The main page stays short, and every setting is one tap further. */
+    @Test fun `the settings are in five groups, and none is missing`() {
+        for ((n, look) in listOf("" to Look(), "dark-" to Look(Theme.DARK, Accent.BLUE), "large-" to Look(text = TextSize.LARGE))) {
+            Store.set(context, used().let { it.copy(look = look, settings = it.settings.copy(morning = 420, evening = 1380)) }); launch(); app.reset(YouScreen(app)); idle()
+            assertEquals(listOf("Your profile", "Plans", "Flashcards", "Applications", "Phone use", "Your day", "Appearance", "Alerts", "Backup and data", "Help and about"),
+                all().filter { it.isClickable && it.contentDescription != null }.map { it.contentDescription.toString().substringBefore(",") }.filter { it !in listOf("Today", "Week", "Goals", "You") }.toList())
+            shot("set-${n}you")
+            for ((page, has) in listOf("Your day" to listOf("Hours and days off", "Holidays", "First day of the week", "Clock"), "Appearance" to listOf("Day layout", "Theme", "Colour", "Text size"),
+                "Alerts" to listOf("Alert before", "Ask me after each session", "Plan of the day in the morning", "It comes at", "Three questions in the evening", "They come at", "Answer them now", "Quiet hours", "Sound and vibration"),
+                "Backup and data" to listOf("Automatic backup", "Save a backup", "Restore a backup", "Delete everything"), "Help and about" to listOf("Help", "App updates", "About"))) {
+                settings(page); for (x in has) expect(x); shot("set-$n${page.lowercase().replace(' ', '-')}"); tap("Back"); expect("Tools")
+            }
+        }
     }
 
     @Test fun `settings change what they say`() {
-        Store.set(context, stateWith()); launch(); tap("You")
-        tap("18:30"); assertTrue(app.state.settings.clock24); tap("Today"); expect("18:15"); assertFalse(sees("6:15 PM")); shot("76-clock24"); tap("You"); tap("6:30 PM"); tap("Today"); expect("6:15 PM")
-        tap("You"); tap("Sun"); tap("Week"); expect("This week"); assertEquals("Sun", texts().first { it in setOf("Mon", "Sat", "Sun") }); shot("77-week-sunday")
-        tap("You"); tap("Quiet hours, Off"); shot("78-quiet"); tap("Save"); assertEquals(Range(1320, 420), app.state.settings.quiet)
+        Store.set(context, stateWith()); launch(); settings("Your day")
+        tap("18:30"); assertTrue(app.state.settings.clock24); tap("Back"); tap("Today"); expect("18:15"); assertFalse(sees("6:15 PM")); shot("76-clock24"); settings("Your day"); tap("6:30 PM"); tap("Back"); tap("Today"); expect("6:15 PM")
+        settings("Your day"); tap("Sun"); tap("Back"); tap("Week"); expect("This week"); assertEquals("Sun", texts().first { it in setOf("Mon", "Sat", "Sun") }); shot("77-week-sunday")
+        settings("Alerts"); tap("Quiet hours, Off"); shot("78-quiet"); tap("Save"); assertEquals(Range(1320, 420), app.state.settings.quiet)
         // An alert in quiet hours comes without a sound.
         val slot = "${app.state.g("Spanish classes").id}|$today"
         Store.update(context) { it.copy(settings = it.settings.copy(quiet = Range(0, 1439))) }; AlertReceiver().onReceive(context, alert("start|$slot", "START", slot)); assertEquals("quiet", shown().last().channelId)
@@ -774,7 +792,7 @@ class AppTest {
         expect("Three taps are left"); shot("42-update-browser"); tap("Open the browser again"); assertEquals(i.dataString, shadowOf(app).nextStartedActivity.dataString)
         tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
         // Under You it is still there.
-        tap("You"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")
+        tap("You"); shot("45-update-you"); settings("Help and about"); tapPart("App updates, "); expect("Version 1.2.0 is ready")
     }
 
     @Test fun `new versions can be kept quiet`() {
@@ -782,14 +800,14 @@ class AppTest {
         version(1); serve { versions() }; Updater.schedule(context); assertEquals(1, jobs.allPendingJobs.size)
         Updater.automatic(context, false); assertTrue(jobs.allPendingJobs.isEmpty())
         Store.set(context, stateWith()); launch(); assertTrue(shown().isEmpty()); assertFalse(sees("is ready"))
-        tap("You"); tap("Check for updates"); expect("Version 1.2.0 is ready"); assertTrue(shown().isEmpty())
+        settings("Help and about"); tapPart("App updates, "); expect("Version 1.2.0 is ready"); assertTrue(shown().isEmpty())
         tap("Tell me about new versions, Off"); assertEquals(1, jobs.allPendingJobs.size)
     }
 
     @Test fun `without the internet it says so, and only when asked`() {
         version(1); Updater.run = { it() }; Updater.open = { _, _ -> throw Updater.Failure("Couldn’t reach GitHub. Check your internet connection.") }
         Store.set(context, stateWith()); launch(); assertFalse(sees("Couldn’t reach"))
-        tap("You"); tap("Check for updates"); expect("Couldn’t reach GitHub"); shot("46-update-offline")
+        settings("Help and about"); tapPart("App updates, "); expect("Couldn’t reach GitHub"); shot("46-update-offline")
         serve { versions(code = 2).replace("\"code\":2", "\"code\":9") }; version(9)
         tap("Check for updates"); expect("You have the newest version"); shot("47-update-latest")
     }
