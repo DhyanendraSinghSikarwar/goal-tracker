@@ -46,6 +46,34 @@ d=open(sys.argv[1],"rb").read(); w,h=struct.unpack("<II",d[:8]); x,y=map(int,sys
 # The app asks for a name once.
 no_name() { sleep 1; if screen | grep 'text="Skip"' > /dev/null; then shot name; tap "Skip"; fi; }
 
+# The app gives the address to the browser, and the person downloads and opens the file there.
+in_browser() {
+  local chrome=com.android.chrome; if ! adb shell pm list packages | grep -x "package:$chrome" > /dev/null; then chrome=; fi
+  if [ -n "$chrome" ]; then
+    adb shell am set-debug-app --persistent $chrome; adb shell "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
+    adb shell appops set $chrome REQUEST_INSTALL_PACKAGES allow; adb shell pm grant $chrome android.permission.POST_NOTIFICATIONS || true
+  fi
+  adb logcat -c; tap "Get it in the browser"; sleep 6; shot 9-browser
+  adb logcat -d | grep -F "act=android.intent.action.VIEW" | grep -oE "dat=[^ ]+" | head -2
+  adb logcat -d | grep -F "act=android.intent.action.VIEW" | grep -E "dat=http" > /dev/null || { echo "The browser didn't get the address."; exit 1; }
+  if [ -n "$chrome" ]; then
+    # The words of the browser change from one version to the next.
+    for i in $(seq 1 20); do
+      if adb shell dumpsys package "$PKG" | grep "versionName=$1" > /dev/null; then break; fi
+      for w in "Use without an account" "No thanks" "Got it" "Not now" "Download anyway" "Download" "Keep" "Open file" "Open" "Update" "Install"; do
+        if screen | grep -F "text=\"$w\"" > /dev/null; then tap "$w"; sleep 3; shot "9-browser-$i"; break; fi
+      done
+      sleep 2
+    done
+  fi
+  if ! adb shell dumpsys package "$PKG" | grep "versionName=$1" > /dev/null; then
+    echo "::warning::No browser here that downloads. Installing the file that the app pointed to."
+    if [[ "$NEXT" == live:* ]]; then curl -fsSL -o /tmp/next.apk "https://raw.githubusercontent.com/$(sed 's/@/\//' <<< "$(grep -v '^#' app/src/main/assets/updates.txt | head -1)")/goal-tracker-$1.apk"; else cp "$NEXT/goal-tracker-$1.apk" /tmp/next.apk; fi
+    adb install -r /tmp/next.apk
+  fi
+  updated "$1"
+}
+
 # From the notification to the new version, as a person would do it.
 update_itself() { # the name of the new version
   for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep -F "Version $1 is out" >/dev/null && { echo "The new version was announced."; break; }; [ "$i" = 15 ] && { echo "No word of the new version."; adb logcat -d > "$OUT/log.txt"; exit 1; }; sleep 2; done
@@ -53,6 +81,8 @@ update_itself() { # the name of the new version
   # Next to another notification of the app, the first tap only opens the group.
   if ! screen | grep "App updates" > /dev/null; then adb shell cmd statusbar expand-notifications; sleep 2; tap "Version $1 is out"; fi
   wait_for "App updates"; wait_for "is ready"; shot 9-update
+  if screen | grep 'text="Get it in the browser"' > /dev/null; then in_browser "$1"; return 0; fi
+  # Versions up to 1.4.14 installed their updates themselves.
   tap "Download and install"; wait_for "One setting first"; tap "Open the setting"; sleep 3; shot 9-setting
   any "Allow from this source" "Allow app installs"; sleep 2
   # Newer Android closes the app when this setting changes. The offer is still there after that.
@@ -60,6 +90,11 @@ update_itself() { # the name of the new version
   if ! screen | grep -qE 'text="(Install|Download and install)"'; then tap "Update"; fi
   any "Install" "Download and install"; sleep 5; shot 9-android-asks
   any "Update" "Install"
+  updated "$1"
+}
+
+# The new version is there, says what is new, and has kept everything.
+updated() {
   for i in $(seq 1 30); do adb shell dumpsys package "$PKG" | grep "versionName=$1" >/dev/null && break; [ "$i" = 30 ] && { echo "The update wasn't installed."; shot failed; exit 1; }; sleep 2; done
   # Android stops the old copy once more when the install ends, and that can close an app opened too early.
   sleep 5; open_app; sleep 5; screen | grep "New in version" > /dev/null || open_app
@@ -209,7 +244,7 @@ if screen | grep "Add the next session" > /dev/null; then
   open_app
 fi
 if [ -n "$NEXT" ]; then
-  # The app finds the next version by itself, asks for the one setting, and hands the file to Android.
+  # The app finds the next version by itself, and gives its address to the browser.
   python3 -m http.server 8088 --directory "$NEXT" > "$OUT/server.txt" 2>&1 & SERVER=$!
   trap 'kill $SERVER' EXIT
   for _ in $(seq 1 20); do curl -fsS http://localhost:8088/versions.json > /dev/null 2>&1 && break; sleep 1; done; sleep 3

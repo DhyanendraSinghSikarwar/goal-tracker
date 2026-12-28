@@ -700,7 +700,7 @@ class AppTest {
 
     private fun serve(list: () -> String) {
         Updater.run = { it() }
-        Updater.open = { _, url -> if (url.endsWith("versions.json")) Updater.Answer(-1, list().byteInputStream()) else { assertTrue(url, url.endsWith("/goal-tracker-1.2.0.apk")); Updater.Answer(file.size.toLong(), file.inputStream()) } }
+        Updater.open = { _, url -> if (url.endsWith("versions.json")) Updater.Answer(-1, list().byteInputStream()) else throw AssertionError("The app must not download $url") }
     }
 
     @Test fun `a version found while notifications are off is announced once they are on`() {
@@ -711,10 +711,8 @@ class AppTest {
         assertEquals(1, shown().size)
     }
 
-    @Test fun `the app offers, downloads and hands over an update`() {
+    @Test fun `the app offers an update, and the browser gets it`() {
         version(1); serve { versions() }
-        var handed: File? = null
-        Updater.problem = { _, _, _ -> null }; Updater.handOver = { _, f -> handed = f }
         Store.set(context, stateWith()); launch()
         // The look at the start has found it, and says so once.
         val n = shown().single { it.extras.getString("android.title") == "Version 1.2.0 is out" }; assertEquals(listOf("Update"), n.actions.map { it.title.toString() })
@@ -722,19 +720,10 @@ class AppTest {
         expect("Version 1.2.0 is ready"); shot("40-update-today")
         control.newIntent(shadowOf(n.contentIntent).savedIntent); idle(); expect("App updates"); assertTrue(shown().isEmpty()); app.back(); idle()
         tap("Update"); expect("App updates"); expect("Every session says"); expect("On this phone"); shot("41-update")
-        // Android has to allow it first, once.
-        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
-        tap("Download and install"); expect("One setting first"); shot("42-update-setting")
-        tap("Open the setting"); assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(app).nextStartedActivity.action)
-        assertEquals(null, handed)
-        shadowOf(context.packageManager).setCanRequestPackageInstalls(true); app.refresh(); idle()
-        tap("Install"); expect("Android asks you now"); shot("43-update-asking")
-        assertTrue(handed!!.readBytes().contentEquals(file))
-        // They say no, and can still skip it.
-        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)); idle()
-        expect("The update wasn’t installed"); shot("44-update-no")
-        Updater.answer(app, Intent().putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_VERIFICATION_FAILURE")); idle()
-        expect("This phone stopped the update"); expect("Your app stays as it was"); shot("44-update-stopped")
+        // The app can't install anything itself, or Play Protect blocks it. The browser downloads the file.
+        assertFalse(context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().any { "INSTALL" in it })
+        tap("Get it in the browser"); val i = shadowOf(app).nextStartedActivity; assertEquals(Intent.ACTION_VIEW, i.action); assertTrue(i.dataString!!, i.dataString!!.endsWith("/goal-tracker-1.2.0.apk"))
+        expect("Three taps are left"); shot("42-update-browser"); tap("Open the browser again"); assertEquals(i.dataString, shadowOf(app).nextStartedActivity.dataString)
         tap("Skip version 1.2.0"); assertFalse(sees("Version 1.2.0 is ready"))
         // Under You it is still there.
         tap("You"); expect("Check for updates"); shot("45-update-plans"); tap("Check for updates"); expect("Version 1.2.0 is ready")
@@ -747,16 +736,6 @@ class AppTest {
         Store.set(context, stateWith()); launch(); assertTrue(shown().isEmpty()); assertFalse(sees("is ready"))
         tap("You"); tap("Check for updates"); expect("Version 1.2.0 is ready"); assertTrue(shown().isEmpty())
         tap("Tell me about new versions, Off"); assertEquals(1, jobs.allPendingJobs.size)
-    }
-
-    @Test fun `a file that isn't right is never installed`() {
-        version(1); serve { versions(hash = "cd".repeat(32)) }
-        Updater.handOver = { _, _ -> throw AssertionError("must not install") }
-        Store.set(context, stateWith()); launch(); tap("Update"); tap("Download and install")
-        expect("didn’t arrive whole")
-        // The right file, but not an app: Android's own reader refuses it.
-        serve { versions() }; Updater.check(app); idle(); tap("Download and install"); expect("isn’t an app")
-        assertTrue(File(context.cacheDir, "updates").listFiles()!!.isEmpty())
     }
 
     @Test fun `without the internet it says so, and only when asked`() {

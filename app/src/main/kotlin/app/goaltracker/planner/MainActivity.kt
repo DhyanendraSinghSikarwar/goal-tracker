@@ -280,14 +280,12 @@ class MainActivity : Activity() {
     }
 
     /** Opens a page in the browser, or in the app that belongs to it. */
-    fun openWeb(url: String) {
+    /** False when no app could open it. */
+    fun openWeb(url: String): Boolean {
         val u = Uri.parse(url)
-        if (u.scheme != "https" && u.scheme != "http") return
-        try { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: ActivityNotFoundException) { toast("This phone has no app that opens web pages.") }
+        if (u.scheme != "https" && u.scheme != "http") return false
+        return try { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)); true } catch (_: ActivityNotFoundException) { toast("This phone has no app that opens web pages."); false }
     }
-
-    /** Android's own page for "Install unknown apps", for this app alone. */
-    fun allowInstalls() = try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } catch (_: ActivityNotFoundException) { toast("Open your phone’s settings and allow Goal Tracker to install apps.") }
 
     fun hideKeyboard() { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0) }
 

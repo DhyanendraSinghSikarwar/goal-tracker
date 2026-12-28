@@ -9,7 +9,7 @@ Android app in Kotlin. It reads a plan file (Markdown), places every session in 
 - **The app id** `app.goaltracker.planner`. With another id, phones treat it as another app and the progress is gone.
 - **Saved progress.** `state.json` on people's phones was written by older versions. `StateJson.kt` must keep reading them. Give new fields a default. For a bigger change, raise the version number in the file, convert the old form, and add a test with a file in the old form.
 - **Read-only GitHub.** The app sends only GET, only to `api.github.com` and `raw.githubusercontent.com`, with no login. `GitHubLink.mayRead` guards plans and `Updates.mayRead` guards updates. No key or token goes into the app.
-- **Updates are checked before Android gets them:** size, SHA-256, app id, a higher version, and the same signing key (`Updater.problemWith`). Phones read `versions.json` in the form `Updates.kt` knows, so only add optional fields to it.
+- **The app never installs anything itself.** No `REQUEST_INSTALL_PACKAGES`, no `PackageInstaller`: Google Play Protect blocks apps from outside the Play Store that have the permission as "Harmful app" (tried on an emulator with the Play Store on 28 Dec 2026: with it blocked, without it "This app looks safe"). The browser gets the address of the file, and Android checks the signing key. Phones read `versions.json` in the form `Updates.kt` knows, so only add optional fields to it.
 - **Marks survive a new plan.** When a plan is read again, sessions already done stay done. `Actions.usePlan` does this, and tests cover it.
 
 ## Layout
@@ -65,7 +65,7 @@ cd tools/local-check && SCREENS=/tmp/screens ../../gradlew test
 
 The second compiles the app against a copy of Android from Maven Central, taps through the screens, and saves a picture of each one in the folder in `SCREENS`. Look at the pictures after changing a screen.
 
-On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8, 14 and 16 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, reads a public repo, and lets the app update itself to a next version (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
+On every push, `.github/workflows/check.yml` runs the tests, lint and a debug build, then installs the app on Android 8, 14 and 16 emulators, shares a plan with it, waits for a real alert, installs it again over itself, marks a session as not finished, reads a public repo, and updates the app to a next version through its own offer (`tools/emulator-test.sh`). A release does the same with the published file, and starts from the release before it, so the update is tested too. The log lists the words on each screen. The pictures are in the run's artifacts.
 
 ## Release
 

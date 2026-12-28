@@ -71,7 +71,7 @@ class HelpScreen(app: MainActivity) : Screen(app) {
         Entry("What happens on a holiday?", "A public holiday gets the hours and sessions of your weekend, and your finish dates move along without counting as late. You choose the list. To add or take out one day, tap “Something came up” on that day.", "Holidays") { app.show(HolidaysScreen(app)) },
         Entry("An alert didn’t come", "Look at the top of Today: it says so when alerts are off. Some phones also stop apps to save battery. In your phone’s settings, open Goal Tracker, then Battery, and choose no limits.", "Open my phone’s settings") { app.openAppSettings() },
         Entry("How do I move to a new phone?", "Save a backup here, send the file to the new phone, install the app there and restore the file. Plans, marks, notes and settings all come along.", "Save a backup") { app.saveBackup() },
-        Entry("My phone warns me about the app", "It comes from GitHub and not from the Play Store, so Google Play Protect may not know it yet. The warning is Android’s, and it is your choice to go on or not. If an update is stopped, the version you have keeps working."),
+        Entry("My phone warns me about the app", "It comes from GitHub and not from the Play Store, so Google Play Protect may not know it yet. The warning is Android’s, and it is your choice to go on or not. If an update is stopped, the version you have keeps working. The app can’t install anything by itself, and it never reads your messages."),
         Entry("Where is my data?", "On this phone, and in the backup files you save. There is no account, and nothing is sent anywhere."),
     )
 
