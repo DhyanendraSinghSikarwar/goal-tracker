@@ -22,8 +22,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.goaltracker.core.Accent
-import app.goaltracker.core.Cards
-import app.goaltracker.core.JobStage
 import app.goaltracker.core.Look
 import app.goaltracker.core.Profile
 import app.goaltracker.core.Range
@@ -57,12 +55,6 @@ class YouScreen(app: MainActivity) : Screen(app) {
             // Side by side, or under each other when the text is large.
             add(if (bigText) column(*numbers.onEach { it.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) }.toTypedArray(), gap = 8) else row(*numbers.toTypedArray(), gap = 8), 10)
 
-            add(heading("Tools"), 24)
-            val due = Cards.due(state, today).size; val open = state.jobs.count { it.stage != JobStage.OVER }
-            add(setting("Flashcards", when { state.cards.isEmpty() -> "None yet"; due == 0 -> "Nothing today"; else -> "$due for today" }) { app.show(CardsScreen(app)) }, 8)
-            add(setting("Applications", if (state.jobs.isEmpty()) "None yet" else "$open open") { app.show(JobsScreen(app)) }, 8)
-            add(setting("Phone use", if (PhoneUse.on(app)) "Time in your apps" else "Off") { app.show(PhoneUseScreen(app)) }, 8)
-
             add(heading("Your day"), 24)
             add(setting("Hours and days off", "Sleep, office") { app.show(HoursScreen(app, false)) }, 8)
             add(setting("Holidays", s.calendar?.label ?: "None") { app.show(HolidaysScreen(app)) }, 8)
@@ -89,8 +81,6 @@ class YouScreen(app: MainActivity) : Screen(app) {
             add(toggle("Ask me after each session", s.askAfter) { on -> set { it.copy(askAfter = on) } }, 8)
             add(toggle("Plan of the day in the morning", s.morning != null) { on -> set { it.copy(morning = if (on) it.sleep.to else null) }; app.refresh() }, 8)
             s.morning?.let { m -> add(setting("It comes at", Words.time(m)) { pickTime(m) { t -> set { it.copy(morning = t) } } }, 8) }
-            add(toggle("Three questions in the evening", s.evening != null) { on -> set { it.copy(evening = if (on) (it.sleep.from - 30 + 1440) % 1440 else null) }; app.refresh() }, 8)
-            s.evening?.let { m -> add(setting("They come at", Words.time(m)) { pickTime(m) { t -> set { it.copy(evening = t) } } }, 8); add(second("Answer them now") { app.show(EveningScreen(app)) }, 8) }
             add(setting("Quiet hours", s.quiet?.let { "${Words.time(it.from)} to ${Words.time(it.to)}" } ?: "Off") { Sheets.quiet(app) }, 8)
             add(setting("Sound and vibration", "In your phone’s settings") { app.openSounds() }, 8)
             if (Updater.available(app)) add(toggle("Tell me about new versions", Updater.automatic(app)) { Updater.automatic(app, it) }, 8)
@@ -171,7 +161,6 @@ class AboutScreen(app: MainActivity) : Screen(app) {
             column(text("Goal Tracker", 24f, Weight.HEAVY), text("Version ${app.version()}")).box(Colors.ACCENT, 20).pad(18, 16),
             text("It turns your plan into a day with set times, and shows how far each finish date moves."),
             note("Your plans, marks and profile stay on this phone. There is no account, no ads and no tracking. The app goes online only to read plans and its own updates from GitHub."),
-            note("Phone use is off until you turn it on. Its times stay on this phone too, and are not in the backups."),
             if (repo == null) null else setting("Code and versions", "On GitHub") { app.openWeb("https://github.com/$repo") },
             note("Font: Figtree, under the SIL Open Font License."), gap = 14), back = app::back)
     }

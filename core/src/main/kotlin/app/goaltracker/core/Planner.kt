@@ -308,13 +308,6 @@ class Planner(val state: AppState, val today: LocalDate) {
         if (list.isEmpty()) null else Week(g, planned.sumOf { it.length }, list.sumOf(::minutes), planned.size, list.count { it.status == Status.DONE || it.status == Status.PART })
     }
 
-    /** How much of the planned time of a day was done, from 0 to 1, or null when nothing was planned. Habits don't count here. */
-    fun share(date: LocalDate): Double? {
-        val list = sessionsOn(date).filter { !it.goal.isHabit && it.at != null }; val planned = list.filter { !it.extra }.sumOf { it.length }
-        val done = list.sumOf { s -> when (s.status) { Status.DONE, Status.PART -> s.length; Status.SHORT -> minOf(s.length, s.goal.spec.backup?.length ?: 0); else -> 0 } }
-        return if (planned == 0) null else minOf(1.0, done.toDouble() / planned)
-    }
-
     /** The goal whose finish is most days after its date, or null when none is late. */
     fun behind(): Forecast? = active.filter { !it.isHabit }.map(::forecast).filter { !it.finished && (it.neverAtPace || it.daysLate > 0) }
         .maxByOrNull { if (it.neverAtPace) Int.MAX_VALUE else it.daysLate }

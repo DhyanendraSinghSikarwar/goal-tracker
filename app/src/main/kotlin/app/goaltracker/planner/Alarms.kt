@@ -16,7 +16,6 @@ import app.goaltracker.core.AppState
 import app.goaltracker.core.Planner
 import app.goaltracker.core.Release
 import app.goaltracker.core.Status
-import app.goaltracker.core.UseWarning
 import app.goaltracker.core.Words
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -29,7 +28,6 @@ object Alarms {
     private const val NEW = "versions"
     private const val TIMER = "timer"
     private const val QUIET = "quiet"
-    private const val LIMIT = "limits"
     private const val MAX = 60
 
     fun createChannels(context: Context) {
@@ -38,7 +36,6 @@ object Alarms {
         m.createNotificationChannel(NotificationChannel(LATER, "After a session", NotificationManager.IMPORTANCE_DEFAULT))
         m.createNotificationChannel(NotificationChannel(TIMER, "Timer", NotificationManager.IMPORTANCE_LOW))
         m.createNotificationChannel(NotificationChannel(NEW, "New versions of the app", NotificationManager.IMPORTANCE_DEFAULT))
-        m.createNotificationChannel(NotificationChannel(LIMIT, "Time limits for apps", NotificationManager.IMPORTANCE_HIGH))
         m.createNotificationChannel(NotificationChannel(QUIET, "In your quiet hours", NotificationManager.IMPORTANCE_LOW))
     }
 
@@ -79,7 +76,7 @@ object Alarms {
         val n = builder(context, if (Store.get(context).settings.quietAt(now.hour * 60 + now.minute)) QUIET else if (kind == Alert.Kind.START || kind == Alert.Kind.BACKUP) SOON else LATER)
             .setContentTitle(intent.getStringExtra("title")).setContentText(intent.getStringExtra("text"))
             .setStyle(Notification.BigTextStyle().bigText(intent.getStringExtra("text")))
-            .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if (kind == Alert.Kind.EVENING) "evening" else if ((kind == Alert.Kind.START || kind == Alert.Kind.ASK) && slot != null) "session:$slot" else "today"))
+            .setContentIntent(open(context, if (kind == Alert.Kind.REVIEW) "review" else if ((kind == Alert.Kind.START || kind == Alert.Kind.ASK) && slot != null) "session:$slot" else "today"))
         if (slot != null) when (kind) {
             Alert.Kind.START -> {
                 n.addAction(action("Start", open(context, "timer:$slot")))
@@ -130,18 +127,6 @@ object Alarms {
         return true
     }
 
-    fun canShowLimits(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).run { areNotificationsEnabled() && getNotificationChannel(LIMIT)?.importance != NotificationManager.IMPORTANCE_NONE }
-
-    /** A limit for an app is passed. A locked screen doesn't say which app. */
-    fun showLimit(context: Context, w: UseWarning, name: String) {
-        val now = LocalDateTime.now(); val span = if (w.weekly) "this week" else "today"
-        val text = if (w.used > w.limit) "${Words.length(w.used - w.limit)} more than you wanted. Time to stop?" else "That is all you wanted to spend there. Time to stop?"
-        val quiet = Store.get(context).settings.quietAt(now.hour * 60 + now.minute)
-        fun build() = builder(context, if (quiet) QUIET else LIMIT)
-        post(context, "limit|${w.app}", build().setContentTitle("$name: ${Words.length(w.used)} $span").setContentText(text).setContentIntent(open(context, "use")).addAction(action("See my time", open(context, "use")))
-            .setPublicVersion(build().setContentTitle("A time limit is reached").build()).build())
-    }
-
     /** A button on a notification. It works without opening the app. */
     fun answer(context: Context, intent: Intent) {
         val slot = intent.getStringExtra("slot") ?: return
@@ -184,7 +169,6 @@ class AlertReceiver : BroadcastReceiver() {
         when (intent.action) {
             "answer" -> Alarms.answer(context, intent)
             "timer" -> Focus.over(context)
-            "use" -> PhoneUse.look(context)
             else -> { Alarms.show(context, intent); Alarms.reschedule(context, Store.get(context)); NextWidget.refresh(context) }
         }
     }
@@ -195,7 +179,6 @@ class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Alarms.reschedule(context, Store.get(context))
         Focus.restore(context)
-        PhoneUse.look(context)
         NextWidget.refresh(context)
         Updater.schedule(context)
     }

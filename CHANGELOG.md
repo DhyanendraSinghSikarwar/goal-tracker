@@ -2,14 +2,6 @@
 
 The app shows these lines under "App updates", so write them for the person who uses it.
 
-## 1.4.17 (28 Dec 2026)
-- New under "You", in "Tools": flashcards, job applications and phone use
-- Flashcards: write them, or bring in a text file, sorted by topic. A card you know comes back after 1, 3, 7, 16, 35 and 90 days. One you missed comes back the next day
-- Applications: each company with its interviews and what they asked. Copy or share the questions for a tutor. An interview shows on its day
-- Phone use: how long you spend in each app, by day and by week, with a limit for any app and a warning when you pass it. It is off until you turn it on, and the times never leave this phone
-- Three questions in the evening, if you turn them on: sleep, workout and energy. After about two weeks "Your week" shows which days go best
-- "Your week" also shows the time that the timer really counted
-
 ## 1.4.16 (28 Dec 2026)
 - Six more ways to see your day: a calmer full day, a day line, parts of the day, the week on top, a clearer now and next, and big cards
 - All eleven are under You, in "Day layout", in three groups with a small drawing of each. The one you use stays until you choose another
